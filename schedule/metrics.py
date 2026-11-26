@@ -9,6 +9,23 @@ LUNCH_END_MINUTES = 14 * 60
 # El almuerzo aplica desde 6 h de presencia programada, no desde la jornada normal de 7 h.
 LUNCH_MINIMUM_SHIFT_MINUTES = 6 * 60
 
+# Configuración por defecto. Las funciones aceptan un ``config`` opcional
+# (ver ``app_settings.metrics_config``); si no se pasa, se usan estos valores.
+DEFAULT_CONFIG = {
+    "regular_day_minutes": REGULAR_DAY_MINUTES,
+    "day_shift_start_hour": DAY_SHIFT_START_HOUR,
+    "day_shift_end_hour": DAY_SHIFT_END_HOUR,
+    "lunch_enabled": True,
+    "lunch_minutes": LUNCH_MINUTES,
+    "lunch_start_minutes": LUNCH_START_MINUTES,
+    "lunch_end_minutes": LUNCH_END_MINUTES,
+    "lunch_minimum_shift_minutes": LUNCH_MINIMUM_SHIFT_MINUTES,
+}
+
+
+def _cfg(config):
+    return config or DEFAULT_CONFIG
+
 
 def _minutes_from_time(value):
     hour, minute = map(int, value.split(":"))
@@ -22,32 +39,41 @@ def _shift_duration(start_time, end_time):
     return duration or 24 * 60
 
 
-def shift_touches_lunch(start_time, end_time):
+def shift_touches_lunch(start_time, end_time, config=None):
+    cfg = _cfg(config)
+    if not cfg["lunch_enabled"]:
+        return False
+    lunch_start = cfg["lunch_start_minutes"]
+    lunch_end = cfg["lunch_end_minutes"]
     start = _minutes_from_time(start_time)
     end = _minutes_from_time(end_time)
-    # Un turno que empieza a las 14:00 o después no descuenta almuerzo.
-    if start >= LUNCH_END_MINUTES:
+    # Un turno que empieza al cierre de la ventana o después no descuenta almuerzo.
+    if start >= lunch_end:
         return False
     if end <= start:
-        return start < LUNCH_END_MINUTES or end > LUNCH_START_MINUTES
-    return start < LUNCH_END_MINUTES and end > LUNCH_START_MINUTES
+        return start < lunch_end or end > lunch_start
+    return start < lunch_end and end > lunch_start
 
 
-def shift_metrics(start_time, end_time):
+def shift_metrics(start_time, end_time, config=None):
+    cfg = _cfg(config)
     lunch_minutes = 0
     if (
-        _shift_duration(start_time, end_time) >= LUNCH_MINIMUM_SHIFT_MINUTES
-        and shift_touches_lunch(start_time, end_time)
+        _shift_duration(start_time, end_time) >= cfg["lunch_minimum_shift_minutes"]
+        and shift_touches_lunch(start_time, end_time, config=cfg)
     ):
-        lunch_minutes = LUNCH_MINUTES
+        lunch_minutes = cfg["lunch_minutes"]
     return shift_segments_metrics(
-        ((start_time, end_time),), lunch_minutes=lunch_minutes
+        ((start_time, end_time),), lunch_minutes=lunch_minutes, config=cfg
     )
 
 
-def shift_segments_metrics(segments, lunch_minutes=0):
+def shift_segments_metrics(segments, lunch_minutes=0, config=None):
+    cfg = _cfg(config)
     worked_minutes = 0
-    regular_minutes_remaining = REGULAR_DAY_MINUTES + lunch_minutes
+    regular_minutes_remaining = cfg["regular_day_minutes"] + lunch_minutes
+    day_start = cfg["day_shift_start_hour"] * 60
+    day_end = cfg["day_shift_end_hour"] * 60
     daytime_gross = nighttime_gross = 0
     for start_time, end_time in segments:
         start = _minutes_from_time(start_time)
@@ -58,11 +84,7 @@ def shift_segments_metrics(segments, lunch_minutes=0):
         overtime_start = min(regular_minutes_remaining, duration)
         for offset in range(duration):
             clock_minute = (start + offset) % (24 * 60)
-            is_daytime = (
-                DAY_SHIFT_START_HOUR * 60
-                <= clock_minute
-                < DAY_SHIFT_END_HOUR * 60
-            )
+            is_daytime = day_start <= clock_minute < day_end
             if offset < overtime_start:
                 continue
             if is_daytime:
@@ -82,13 +104,16 @@ def shift_segments_metrics(segments, lunch_minutes=0):
     )
 
 
-def _night_overtime_minutes(segments, actual_starts, lunch_minutes=0):
+def _night_overtime_minutes(segments, actual_starts, lunch_minutes=0, config=None):
     """Minutos nocturnos extra realmente trabajados.
 
     La jornada regular se ancla al horario planificado, no a la llegada real:
     un atraso descuenta horas diurnas y no convierte la noche en jornada regular.
     """
-    regular_minutes_remaining = REGULAR_DAY_MINUTES + lunch_minutes
+    cfg = _cfg(config)
+    regular_minutes_remaining = cfg["regular_day_minutes"] + lunch_minutes
+    day_start = cfg["day_shift_start_hour"] * 60
+    day_end = cfg["day_shift_end_hour"] * 60
     night_minutes = 0
     for (start_time, end_time), actual_start in zip(segments, actual_starts):
         start = _minutes_from_time(start_time)
@@ -100,17 +125,14 @@ def _night_overtime_minutes(segments, actual_starts, lunch_minutes=0):
         arrival_offset = (_minutes_from_time(actual_start) - start) % (24 * 60)
         for offset in range(max(overtime_start, arrival_offset), duration):
             clock_minute = (start + offset) % (24 * 60)
-            if not (
-                DAY_SHIFT_START_HOUR * 60
-                <= clock_minute
-                < DAY_SHIFT_END_HOUR * 60
-            ):
+            if not (day_start <= clock_minute < day_end):
                 night_minutes += 1
         regular_minutes_remaining = max(0, regular_minutes_remaining - duration)
     return night_minutes
 
 
-def assignment_period_metrics(people, assignments):
+def assignment_period_metrics(people, assignments, config=None):
+    cfg = _cfg(config)
     person_rows = {}
     for index, assignment in enumerate(assignments):
         _, person_id, branch_id, start_time, end_time = assignment[:5]
@@ -128,35 +150,41 @@ def assignment_period_metrics(people, assignments):
             assignment_type == "split_shift" and start_time_2 and end_time_2
         )
         shift_is_long_enough = (
-            _shift_duration(start_time, end_time) >= LUNCH_MINIMUM_SHIFT_MINUTES
+            _shift_duration(start_time, end_time)
+            >= cfg["lunch_minimum_shift_minutes"]
         )
         lunch_minutes = 0
         if (
             not is_split_shift
             and shift_is_long_enough
-            and shift_touches_lunch(actual_start_time or start_time, end_time)
+            and shift_touches_lunch(
+                actual_start_time or start_time, end_time, config=cfg
+            )
         ):
-            lunch_minutes = LUNCH_MINUTES
+            lunch_minutes = cfg["lunch_minutes"]
         scheduled_lunch_minutes = 0
         if (
             not is_split_shift
             and shift_is_long_enough
-            and shift_touches_lunch(start_time, end_time)
+            and shift_touches_lunch(start_time, end_time, config=cfg)
         ):
-            scheduled_lunch_minutes = LUNCH_MINUTES
+            scheduled_lunch_minutes = cfg["lunch_minutes"]
         segments = [(actual_start_time or start_time, end_time)]
         scheduled_segments = [(start_time, end_time)]
         if is_split_shift:
             segments.append((actual_start_time_2 or start_time_2, end_time_2))
             scheduled_segments.append((start_time_2, end_time_2))
-        metrics = shift_segments_metrics(segments, lunch_minutes=lunch_minutes)
+        metrics = shift_segments_metrics(
+            segments, lunch_minutes=lunch_minutes, config=cfg
+        )
         worked_minutes = round(metrics[0] * 60)
-        overtime_minutes = worked_minutes - REGULAR_DAY_MINUTES
+        overtime_minutes = worked_minutes - cfg["regular_day_minutes"]
         night_minutes = min(
             _night_overtime_minutes(
                 scheduled_segments,
                 [segment[0] for segment in segments],
                 scheduled_lunch_minutes,
+                config=cfg,
             ),
             max(0, worked_minutes),
         )
@@ -183,9 +211,9 @@ def assignment_period_metrics(people, assignments):
     return daily_metrics
 
 
-def summarize_period(people, assignments, daily_metrics=None):
+def summarize_period(people, assignments, daily_metrics=None, config=None):
     if daily_metrics is None:
-        daily_metrics = assignment_period_metrics(people, assignments)
+        daily_metrics = assignment_period_metrics(people, assignments, config=config)
     period_minutes = {
         person.pk: {
             "days": 0,

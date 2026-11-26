@@ -121,6 +121,49 @@ class AssignmentNovelty(models.Model):
         ]
 
 
+class AppSettings(models.Model):
+    """Configuración general de la aplicación (registro único).
+
+    Los valores por defecto reproducen las constantes históricas del cálculo
+    de horarios, de modo que activar el módulo no cambia ningún resultado.
+    """
+
+    THEME_CHOICES = (("light", "Claro"), ("dark", "Oscuro"))
+
+    # Jornada y franja diurna.
+    regular_day_minutes = models.PositiveIntegerField(default=7 * 60)
+    day_shift_start_hour = models.PositiveSmallIntegerField(default=6)
+    day_shift_end_hour = models.PositiveSmallIntegerField(default=19)
+
+    # Almuerzo.
+    lunch_enabled = models.BooleanField(default=True)
+    lunch_minutes = models.PositiveIntegerField(default=60)
+    lunch_start_minutes = models.PositiveIntegerField(default=13 * 60)
+    # Fin exclusivo: la ventana por defecto es 13:00–13:59.
+    lunch_end_minutes = models.PositiveIntegerField(default=14 * 60)
+    lunch_minimum_shift_minutes = models.PositiveIntegerField(default=6 * 60)
+
+    # Organización y presentación.
+    company_name = models.CharField(max_length=120, default="Turnos")
+    default_theme = models.CharField(
+        max_length=5, choices=THEME_CHOICES, default="light"
+    )
+    toast_duration_ms = models.PositiveIntegerField(default=4000)
+    time_zone = models.CharField(max_length=64, default="America/Lima")
+
+    # Respaldos.
+    backup_dir = models.CharField(max_length=500, blank=True, default="")
+    backup_retention = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "app_settings"
+        verbose_name = "Ajuste"
+        verbose_name_plural = "Ajustes"
+
+    def __str__(self):
+        return "Ajustes de la aplicación"
+
+
 class AuditLog(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     user = models.ForeignKey(

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Ingresar · Turnos</title>
+  <title>Ingresar · {{ company_name|default:'Turnos' }}</title>
   <link rel="stylesheet" href="{% static 'schedule/styles.css' %}">
   <script>
     (function () {
@@ -19,7 +19,7 @@
   <main class="login-shell">
     <section class="unlock-wrap">
       <div class="card unlock-card">
-        <span class="brand-mark" aria-hidden="true">T</span>
+        <span class="brand-mark" aria-hidden="true">{{ company_name|default:'Turnos'|slice:':1'|upper }}</span>
         <p class="eyebrow">Acceso</p>
         <h1>Ingresar</h1>
         <p class="muted">Escribe tu usuario y contraseña para continuar.</p>

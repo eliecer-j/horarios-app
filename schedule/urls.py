@@ -36,6 +36,9 @@ urlpatterns = [
         name="analysis_person_detail",
     ),
     path("logs/", views.logs, name="logs"),
+    path("backups/", views.backups, name="backups"),
+    path("backups/<str:name>/download/", views.backup_download, name="backup_download"),
+    path("ajustes/", views.app_settings_view, name="app_settings"),
     path("exports/schedule/", views.schedule_export, name="schedule_export"),
     path("exports/analysis/", views.analysis_export, name="analysis_export"),
 ]

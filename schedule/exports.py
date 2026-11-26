@@ -10,10 +10,12 @@ from .models import Branch
 from .services import assignments_between
 
 
-def fortnight_workbook(start_date, end_date, people):
+def fortnight_workbook(start_date, end_date, people, config=None):
     assignments = assignments_between(start_date, end_date)
-    daily_metrics = assignment_period_metrics(people, assignments)
-    summaries, totals = summarize_period(people, assignments, daily_metrics)
+    daily_metrics = assignment_period_metrics(people, assignments, config=config)
+    summaries, totals = summarize_period(
+        people, assignments, daily_metrics, config=config
+    )
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Quincena"

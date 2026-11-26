@@ -230,6 +230,12 @@ button, input, select { font: inherit; }
 .field-errors ul { margin: 4px 0; padding-left: 18px; }
 .form-hint { color: hsl(var(--muted)); font-size: 12px; line-height: 1.5; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 17px; }
+.settings-group { margin: 0 0 22px; padding: 0; border: 0; }
+.settings-group + .settings-group { padding-top: 20px; border-top: 1px solid hsl(var(--border)); }
+.settings-group legend { padding: 0; margin-bottom: 12px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: hsl(var(--muted)); }
+.settings-group > .form-hint { margin: -4px 0 14px; }
+.settings-group .form-grid + .form-grid { margin-top: 14px; }
+.settings-group .checkbox-field { flex-direction: row; align-items: center; }
 .search-form { max-width: 350px; }
 .search-input { width: 100%; }
 .people-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
@@ -345,7 +351,11 @@ button, input, select { font: inherit; }
 .login-shell { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .login-shell .unlock-wrap { min-height: 0; }
 .sidebar-user { display: grid; gap: 2px; margin-bottom: 10px; padding: 0 12px; }
+.sidebar-user-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sidebar-user strong { font-size: 13px; }
+.sidebar-user-settings { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; color: hsl(var(--muted)); transition: background .15s ease, color .15s ease; }
+.sidebar-user-settings:hover { background: hsl(var(--muted) / .14); color: hsl(var(--foreground)); }
+.sidebar-user-settings.active { color: hsl(var(--primary)); }
 .sidebar-user span { color: hsl(var(--muted)); font-size: 11px; }
 .sidebar-user .readonly-badge { justify-self: start; margin-top: 2px; padding: 1px 7px; border-radius: 999px; background: hsl(var(--muted) / .16); color: hsl(var(--muted)); font-size: 10px; font-weight: 700; letter-spacing: .02em; }
 .sidebar-user-form { margin: 0; }

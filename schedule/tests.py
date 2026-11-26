@@ -1,15 +1,20 @@
 from datetime import date, datetime, timedelta
 from io import BytesIO
+import shutil
+import tempfile
+from pathlib import Path
 
 from django.contrib import admin as django_admin
 from django.contrib.auth.models import Group, User
+from django.core.management import call_command
 from django.db import connection
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from django.urls import NoReverseMatch, reverse
 from openpyxl import load_workbook
 
 from .admin import BranchAdmin, PersonAdmin
+from . import app_settings, backup, metrics
 from .exports import fortnight_workbook
 from .forms import AssignmentForm, LateArrivalForm
 from .metrics import (
@@ -2282,3 +2287,195 @@ class TemplateTagTests(TestCase):
         self.assertEqual(signed_class(0), "")
         self.assertEqual(signed_class(2), "metric-positive")
         self.assertEqual(signed_class(None), "")
+
+
+@override_settings(
+    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"]
+)
+class BackupViewsTests(TransactionTestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.mkdtemp()
+        self.settings_override = override_settings(BACKUP_DIR=self.tmp_dir)
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+        self.addCleanup(shutil.rmtree, self.tmp_dir, ignore_errors=True)
+        self.admin = User.objects.create_superuser(
+            "root", "root@example.com", "root-pass-123"
+        )
+        self.viewer = User.objects.create_user("viewer", password="viewer-pass-123")
+
+    def _backup_files(self):
+        return sorted(Path(self.tmp_dir).glob("*.db"))
+
+    def test_admin_can_open_backups_page(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("backups"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Respaldos")
+        self.assertContains(response, "Crear respaldo ahora")
+
+    def test_readonly_user_cannot_open_backups_page(self):
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("backups")).status_code, 403)
+
+    def test_backups_require_login(self):
+        self.assertEqual(self.client.get(reverse("backups")).status_code, 302)
+
+    def test_create_download_and_delete_backup(self):
+        self.client.force_login(self.admin)
+        created = self.client.post(reverse("backups"), {"action": "create"})
+        self.assertEqual(created.status_code, 200)
+        self.assertContains(created, "Respaldo creado.")
+        files = self._backup_files()
+        self.assertEqual(len(files), 1)
+        name = files[0].name
+        self.assertContains(created, name)
+
+        download = self.client.get(reverse("backup_download", args=[name]))
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download["Content-Disposition"])
+        # Consumir y cerrar la respuesta para liberar el archivo en Windows.
+        b"".join(download.streaming_content)
+        download.close()
+
+        deleted = self.client.post(
+            reverse("backups"), {"action": "delete", "name": name}
+        )
+        self.assertContains(deleted, "Respaldo eliminado.")
+        self.assertFalse((Path(self.tmp_dir) / name).exists())
+
+    def test_download_unknown_backup_is_404(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(
+            reverse("backup_download", args=["turnos-2020-01-01_000000.db"])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_download_rejects_unexpected_name(self):
+        self.client.force_login(self.admin)
+        (Path(self.tmp_dir) / "otro.db").write_bytes(b"x")
+        response = self.client.get(reverse("backup_download", args=["otro.db"]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_backup_command_creates_and_prunes(self):
+        call_command("backup_db")
+        self.assertEqual(len(self._backup_files()), 1)
+        for _ in range(3):
+            call_command("backup_db")
+        self.assertEqual(len(self._backup_files()), 4)
+        call_command("backup_db", keep=2)
+        self.assertEqual(len(self._backup_files()), 2)
+
+
+@override_settings(
+    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"]
+)
+class AppSettingsTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            "root-settings", "root-settings@example.com", "root-pass-123"
+        )
+        self.viewer = User.objects.create_user(
+            "viewer-settings", password="viewer-pass-123"
+        )
+
+    def _valid_data(self, **overrides):
+        data = {
+            "regular_day_hours": "8",
+            "day_shift_start": "06:00",
+            "day_shift_end": "19:00",
+            "lunch_enabled": "on",
+            "lunch_minutes": "60",
+            "lunch_start": "13:00",
+            "lunch_end": "14:00",
+            "lunch_minimum_hours": "6",
+            "company_name": "Empresa X",
+            "default_theme": "dark",
+            "toast_duration_ms": "5000",
+            "time_zone": "America/Bogota",
+            "backup_dir": "",
+            "backup_retention": "0",
+        }
+        data.update(overrides)
+        return data
+
+    def test_only_admin_can_open_settings(self):
+        self.assertEqual(self.client.get(reverse("app_settings")).status_code, 302)
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("app_settings")).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("app_settings")).status_code, 200)
+
+    def test_settings_page_shows_defaults(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("app_settings"))
+        self.assertContains(response, "Jornada normal")
+        self.assertContains(response, "Nombre de la empresa")
+        self.assertContains(response, "value=\"7.0\"")
+
+    def test_gear_icon_only_for_admin(self):
+        self.client.force_login(self.admin)
+        admin_page = self.client.get(reverse("people"))
+        self.assertContains(admin_page, 'data-nav-section="settings"')
+        self.client.force_login(self.viewer)
+        viewer_page = self.client.get(reverse("people"))
+        self.assertNotContains(viewer_page, 'data-nav-section="settings"')
+
+    def test_admin_can_save_and_metrics_use_new_value(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse("app_settings"), self._valid_data())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ajustes guardados.")
+        config = app_settings.metrics_config()
+        self.assertEqual(config["regular_day_minutes"], 480)
+        self.assertEqual(config["day_shift_start_hour"], 6)
+
+    def test_invalid_lunch_window_is_rejected(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("app_settings"),
+            self._valid_data(lunch_start="14:00", lunch_end="13:00"),
+        )
+        self.assertContains(response, "posterior a su inicio")
+
+    def test_invalid_time_zone_is_rejected(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("app_settings"),
+            self._valid_data(time_zone="No/Existe"),
+        )
+        self.assertContains(response, "Zona horaria no reconocida")
+
+    def test_saving_writes_audit_log(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("app_settings"), self._valid_data())
+        self.assertTrue(
+            AuditLog.objects.filter(action="Ajustes actualizados").exists()
+        )
+
+    def test_reset_loads_defaults_without_saving(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("app_settings"), self._valid_data())
+        response = self.client.post(
+            reverse("app_settings"), {"action": "reset"}
+        )
+        self.assertContains(response, "Valores predeterminados cargados")
+        self.assertContains(response, "value=\"7.0\"")
+        # No guarda hasta que el administrador pulse Guardar.
+        self.assertEqual(app_settings.value("regular_day_minutes"), 480)
+
+    def test_metrics_honor_lunch_disabled(self):
+        config = dict(metrics.DEFAULT_CONFIG, lunch_enabled=False)
+        self.assertEqual(
+            shift_metrics("09:00", "18:00", config=config),
+            (9.0, 2.0, 2.0, 0.0),
+        )
+
+    def test_metrics_honor_custom_day_shift(self):
+        config = dict(metrics.DEFAULT_CONFIG, day_shift_end_hour=18)
+        # Turno 09:00-20:00: 10 h trabajadas, 3 h extra desde 17:00.
+        # Con la franja diurna hasta las 18:00, 17-18 es diurna y 18-20 nocturna.
+        self.assertEqual(
+            shift_metrics("09:00", "20:00", config=config),
+            (10.0, 3.0, 1.0, 2.0),
+        )

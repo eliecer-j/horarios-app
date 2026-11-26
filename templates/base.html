@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Turnos · Gestión semanal</title>
+  <title>{{ company_name|default:'Turnos' }} · Gestión semanal</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -23,7 +23,7 @@
   <div class="app-shell">
     <aside class="sidebar" aria-label="Barra lateral">
       <a href="{% url 'home' %}" hx-get="{% url 'home' %}" hx-target="#page-content" hx-push-url="true" class="brand">
-        <span class="brand-mark" aria-hidden="true">T</span><span>Turnos</span>
+        <span class="brand-mark" aria-hidden="true">{{ company_name|default:'Turnos'|slice:':1'|upper }}</span><span>{{ company_name|default:'Turnos' }}</span>
       </a>
       <nav class="nav-list" aria-label="Navegación principal">
         <a data-nav-section="schedule" href="{% url 'home' %}" hx-get="{% url 'home' %}" hx-target="#page-content" hx-push-url="true" class="nav-link {% if '/week/' in current_path or current_path == '/' %}active{% endif %}"><span aria-hidden="true">▦</span> Turnos</a>
@@ -32,11 +32,15 @@
         <a data-nav-section="analysis" href="{% url 'analysis' %}" hx-get="{% url 'analysis' %}" hx-target="#page-content" hx-push-url="true" class="nav-link {% if '/analysis/' in current_path %}active{% endif %}"><span aria-hidden="true">▤</span> Análisis</a>
         <a data-nav-section="novelties" href="{% url 'novelties' %}" hx-get="{% url 'novelties' %}" hx-target="#page-content" hx-push-url="true" class="nav-link {% if '/novedades/' in current_path %}active{% endif %}"><span aria-hidden="true">✦</span> Novedades</a>
         <a data-nav-section="logs" href="{% url 'logs' %}" hx-get="{% url 'logs' %}" hx-target="#page-content" hx-push-url="true" class="nav-link {% if '/logs/' in current_path %}active{% endif %}"><span aria-hidden="true">▧</span> Logs</a>
+        {% if user.is_superuser %}<a data-nav-section="backups" href="{% url 'backups' %}" hx-get="{% url 'backups' %}" hx-target="#page-content" hx-push-url="true" class="nav-link {% if '/backups/' in current_path %}active{% endif %}"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg></span> Respaldos</a>{% endif %}
       </nav>
       <div class="sidebar-footer">
         {% if user.is_authenticated %}
         <div class="sidebar-user">
-          <strong>{{ user.get_full_name|default:user.get_username }}</strong>
+          <div class="sidebar-user-head">
+            <strong>{{ user.get_full_name|default:user.get_username }}</strong>
+            {% if user.is_superuser %}<a data-nav-section="settings" class="sidebar-user-settings" href="{% url 'app_settings' %}" hx-get="{% url 'app_settings' %}" hx-target="#page-content" hx-push-url="true" aria-label="Ajustes" title="Ajustes"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>{% endif %}
+          </div>
           {% if user.get_full_name %}<span>{{ user.get_username }}</span>{% endif %}
           {% if not can_edit %}<span class="readonly-badge">Solo lectura</span>{% endif %}
         </div>
@@ -69,7 +73,8 @@
       applyTheme(nextTheme);
       localStorage.setItem("turnos-theme", nextTheme);
     }
-    applyTheme(localStorage.getItem("turnos-theme") === "dark" ? "dark" : "light");
+    const defaultTheme = "{{ default_theme|default:'light' }}";
+    applyTheme(localStorage.getItem("turnos-theme") || defaultTheme);
     function dismissToast(toast) {
       if (!toast || toast.dataset.dismissing === "1") return;
       toast.dataset.dismissing = "1";
@@ -87,7 +92,7 @@
         toast.dataset.toastReady = "1";
         const close = toast.querySelector(".notice-toast-close");
         if (close) close.addEventListener("click", function () { dismissToast(toast); });
-        setTimeout(function () { dismissToast(toast); }, 4000);
+        setTimeout(function () { dismissToast(toast); }, {{ toast_duration_ms|default:4000 }});
       });
     }
     function updateActiveNavigation() {
@@ -104,7 +109,11 @@
                 ? "novelties"
                 : path.startsWith("/logs/")
                   ? "logs"
-              : null;
+                  : path.startsWith("/backups/")
+                    ? "backups"
+                    : path.startsWith("/ajustes/")
+                      ? "settings"
+                      : null;
 
       document.querySelectorAll("[data-nav-section]").forEach(function (link) {
         const isActive = link.dataset.navSection === activeSection;

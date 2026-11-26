@@ -48,6 +48,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "schedule.context_processors.permissions",
+                "schedule.context_processors.app_options",
             ],
         },
     },
@@ -83,3 +84,7 @@ LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "login"
 
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Carpeta de respaldos de la base de datos. Configurable con BACKUP_PATH para
+# apuntarla a una unidad de red, USB o carpeta sincronizada.
+BACKUP_DIR = Path(os.environ.get("BACKUP_PATH", str(BASE_DIR / "backups")))

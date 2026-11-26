@@ -1,0 +1,54 @@
+<section class="page-stack">
+  <header class="page-header">
+    <div><p class="eyebrow">Sistema</p><h1>Ajustes</h1><p class="muted">Configuración general · solo el administrador puede modificarla</p></div>
+  </header>
+
+  {% if message %}<div class="notice-toast fixed bottom-5 right-5 z-[70] flex w-[min(22rem,calc(100vw-2.5rem))] items-start gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm shadow-xl ring-1 ring-black/5 dark:border-emerald-800 dark:bg-emerald-950" role="status" aria-live="polite"><svg class="mt-0.5 h-5 w-5 flex-none text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg><span class="flex-1 text-emerald-900 dark:text-emerald-100">{{ message }}</span><button type="button" class="notice-toast-close -m-1.5 flex-none rounded-lg p-1.5 text-emerald-500 transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900" aria-label="Cerrar mensaje" onclick="dismissToast(this.closest('.notice-toast'))"><svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></button></div>{% endif %}
+
+  <form class="card form-card" method="post" action="{% url 'app_settings' %}" hx-post="{% url 'app_settings' %}" hx-target="#page-content" hx-swap="innerHTML">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="field-errors">{{ form.non_field_errors }}</div>{% endif %}
+
+    <fieldset class="settings-group">
+      <legend>Jornada y almuerzo</legend>
+      <p class="form-hint"><span class="form-hint-icon" aria-hidden="true">i</span><span>Define cómo se calculan las horas del Análisis y del Excel. Cambiarlos recalcula todos los períodos.</span></p>
+      <div class="form-grid">
+        <div class="form-field">{{ form.regular_day_hours.label_tag }}{{ form.regular_day_hours }}{% if form.regular_day_hours.errors %}<div class="field-errors">{{ form.regular_day_hours.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.day_shift_start.label_tag }}{{ form.day_shift_start }}{% if form.day_shift_start.errors %}<div class="field-errors">{{ form.day_shift_start.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.day_shift_end.label_tag }}{{ form.day_shift_end }}{% if form.day_shift_end.errors %}<div class="field-errors">{{ form.day_shift_end.errors }}</div>{% endif %}</div>
+      </div>
+      <div class="form-grid">
+        <div class="form-field checkbox-field">{{ form.lunch_enabled }} <label for="{{ form.lunch_enabled.id_for_label }}">{{ form.lunch_enabled.label }}</label>{% if form.lunch_enabled.errors %}<div class="field-errors">{{ form.lunch_enabled.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.lunch_minutes.label_tag }}{{ form.lunch_minutes }}{% if form.lunch_minutes.errors %}<div class="field-errors">{{ form.lunch_minutes.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.lunch_minimum_hours.label_tag }}{{ form.lunch_minimum_hours }}{% if form.lunch_minimum_hours.errors %}<div class="field-errors">{{ form.lunch_minimum_hours.errors }}</div>{% endif %}</div>
+      </div>
+      <div class="form-grid">
+        <div class="form-field">{{ form.lunch_start.label_tag }}{{ form.lunch_start }}{% if form.lunch_start.errors %}<div class="field-errors">{{ form.lunch_start.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.lunch_end.label_tag }}{{ form.lunch_end }}{% if form.lunch_end.errors %}<div class="field-errors">{{ form.lunch_end.errors }}</div>{% endif %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>Organización y presentación</legend>
+      <div class="form-grid">
+        <div class="form-field">{{ form.company_name.label_tag }}{{ form.company_name }}{% if form.company_name.errors %}<div class="field-errors">{{ form.company_name.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.default_theme.label_tag }}{{ form.default_theme }}{% if form.default_theme.errors %}<div class="field-errors">{{ form.default_theme.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.toast_duration_ms.label_tag }}{{ form.toast_duration_ms }}{% if form.toast_duration_ms.errors %}<div class="field-errors">{{ form.toast_duration_ms.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.time_zone.label_tag }}{{ form.time_zone }}{% if form.time_zone.errors %}<div class="field-errors">{{ form.time_zone.errors }}</div>{% endif %}<small class="muted">Se aplica al reiniciar el servicio.</small></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-group">
+      <legend>Respaldos</legend>
+      <div class="form-grid">
+        <div class="form-field">{{ form.backup_dir.label_tag }}{{ form.backup_dir }}{% if form.backup_dir.errors %}<div class="field-errors">{{ form.backup_dir.errors }}</div>{% endif %}<small class="muted">{{ form.backup_dir.help_text }}</small></div>
+        <div class="form-field">{{ form.backup_retention.label_tag }}{{ form.backup_retention }}{% if form.backup_retention.errors %}<div class="field-errors">{{ form.backup_retention.errors }}</div>{% endif %}<small class="muted">{{ form.backup_retention.help_text }}</small></div>
+      </div>
+    </fieldset>
+
+    <div class="modal-actions">
+      <button class="button button-ghost" type="submit" name="action" value="reset">Restaurar predeterminados</button>
+      <button class="button button-primary" type="submit">Guardar ajustes</button>
+    </div>
+  </form>
+</section>

@@ -387,3 +387,83 @@ class LateArrivalForm(forms.Form):
 
     def clean_observation(self):
         return self.cleaned_data["observation"].strip()
+
+
+class AppSettingsForm(forms.Form):
+    """Formulario de configuración general (solo administrador)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ("day_shift_start", "day_shift_end", "lunch_start", "lunch_end"):
+            self.fields[name].widget = forms.TimeInput(
+                attrs={"type": "time", "class": "form-control", "step": "60"}
+            )
+
+    regular_day_hours = forms.DecimalField(
+        min_value=0.5, max_value=24, max_digits=4, decimal_places=2,
+        localize=False, label="Jornada normal (horas)",
+        widget=forms.NumberInput(attrs={"class": "form-control", "step": "0.5"}),
+    )
+    day_shift_start = forms.TimeField(label="Inicio de franja diurna")
+    day_shift_end = forms.TimeField(label="Fin de franja diurna")
+    lunch_enabled = forms.BooleanField(required=False, label="Descontar almuerzo")
+    lunch_minutes = forms.IntegerField(
+        min_value=0, max_value=240, label="Duración del almuerzo (min)"
+    )
+    lunch_start = forms.TimeField(label="Inicio de la ventana de almuerzo")
+    lunch_end = forms.TimeField(label="Fin de la ventana de almuerzo")
+    lunch_minimum_hours = forms.DecimalField(
+        min_value=0, max_value=24, max_digits=4, decimal_places=2,
+        label="Almuerzo desde (horas de turno)",
+    )
+    company_name = forms.CharField(max_length=120, label="Nombre de la empresa")
+    default_theme = forms.ChoiceField(
+        choices=(("light", "Claro"), ("dark", "Oscuro")),
+        label="Tema por defecto",
+    )
+    toast_duration_ms = forms.IntegerField(
+        min_value=500, max_value=60000, label="Duración del aviso (ms)"
+    )
+    time_zone = forms.CharField(max_length=64, label="Zona horaria")
+    backup_dir = forms.CharField(
+        max_length=500, required=False, label="Carpeta de respaldos",
+        help_text="Vacío usa la carpeta predeterminada del proyecto.",
+    )
+    backup_retention = forms.IntegerField(
+        min_value=0, max_value=365, label="Respaldos a conservar",
+        help_text="0 conserva todos.",
+    )
+
+    def clean_time_zone(self):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        value = (self.cleaned_data["time_zone"] or "").strip()
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, KeyError):
+            raise forms.ValidationError("Zona horaria no reconocida.")
+        return value
+
+    def clean(self):
+        cleaned = super().clean()
+        day_start = cleaned.get("day_shift_start")
+        day_end = cleaned.get("day_shift_end")
+        if day_start and day_end and day_start >= day_end:
+            self.add_error(
+                "day_shift_end",
+                "El fin de la franja diurna debe ser posterior a su inicio.",
+            )
+        lunch_start = cleaned.get("lunch_start")
+        lunch_end = cleaned.get("lunch_end")
+        if lunch_start and lunch_end and lunch_start >= lunch_end:
+            self.add_error(
+                "lunch_end",
+                "El fin de la ventana de almuerzo debe ser posterior a su inicio.",
+            )
+        if cleaned.get("lunch_enabled") and not cleaned.get("lunch_minutes"):
+            self.add_error(
+                "lunch_minutes",
+                "Indica una duración de almuerzo mayor que cero.",
+            )
+        return cleaned
+

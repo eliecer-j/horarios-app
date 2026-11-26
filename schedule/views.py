@@ -4,32 +4,40 @@ from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
+from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import Http404, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import app_settings, backup, metrics
 from .details import assignment_detail_rows
 from .decorators import app_login_required
 from .exports import fortnight_workbook, workbook_response
-from .forms import AssignmentForm, BranchForm, LateArrivalForm, PersonForm
+from .forms import (
+    AppSettingsForm,
+    AssignmentForm,
+    BranchForm,
+    LateArrivalForm,
+    PersonForm,
+)
 from .metrics import (
-    DAY_SHIFT_END_HOUR,
-    DAY_SHIFT_START_HOUR,
-    LUNCH_END_MINUTES,
-    LUNCH_MINIMUM_SHIFT_MINUTES,
-    LUNCH_MINUTES,
-    LUNCH_START_MINUTES,
-    REGULAR_DAY_MINUTES,
     assignment_period_metrics,
     summarize_period,
 )
-from .models import AssignmentNovelty, AuditLog, Branch, Person, VacationPeriod
-from .permissions import READONLY_MESSAGE, edit_required, user_can_edit
+from .models import (
+    AppSettings,
+    AssignmentNovelty,
+    AuditLog,
+    Branch,
+    Person,
+    VacationPeriod,
+)
+from .permissions import READONLY_MESSAGE, admin_required, edit_required, user_can_edit
 from .services import (
     assignments_between,
     archive_novelties,
@@ -935,10 +943,18 @@ def analysis(request):
     year, month, month_value, fortnight, start_date, end_date = _analysis_period(request)
     people_list = list(Person.objects.filter(is_active=True))
     assignments = assignments_between(start_date, end_date)
-    summaries, totals = summarize_period(people_list, assignments)
+    config = app_settings.metrics_config()
+    cfg = config or metrics.DEFAULT_CONFIG
+    summaries, totals = summarize_period(
+        people_list, assignments, config=config
+    )
     duplicate_names = name_counts(people_list)
     for person in people_list:
         person.display_name = person_display_name(person, duplicate_names)
+    lunch_start = app_settings.minutes_to_label(cfg["lunch_start_minutes"])
+    lunch_end_last = app_settings.minutes_to_label(
+        cfg["lunch_end_minutes"] - 1
+    )
     return render_screen(request, "analysis/content.html", {
         "people": people_list,
         "summaries": summaries,
@@ -951,16 +967,14 @@ def analysis(request):
         "month_value": month_value,
         "fortnight": fortnight,
         "month_name": MONTHS[month - 1].title(),
-        "day_shift_start": DAY_SHIFT_START_HOUR,
-        "day_shift_end": DAY_SHIFT_END_HOUR,
-        "regular_hours": REGULAR_DAY_MINUTES // 60,
-        "lunch_minimum_hours": LUNCH_MINIMUM_SHIFT_MINUTES // 60,
-        "lunch_window": (
-            f"{LUNCH_START_MINUTES // 60:02d}:{LUNCH_START_MINUTES % 60:02d}"
-            f"–{(LUNCH_END_MINUTES - 1) // 60:02d}:{(LUNCH_END_MINUTES - 1) % 60:02d}"
-        ),
-        "lunch_cutoff": f"{LUNCH_END_MINUTES // 60:02d}:00",
-        "lunch_minutes": LUNCH_MINUTES,
+        "day_shift_start": cfg["day_shift_start_hour"],
+        "day_shift_end": cfg["day_shift_end_hour"],
+        "regular_hours": cfg["regular_day_minutes"] // 60,
+        "lunch_enabled": cfg["lunch_enabled"],
+        "lunch_minimum_hours": cfg["lunch_minimum_shift_minutes"] // 60,
+        "lunch_window": f"{lunch_start}–{lunch_end_last}",
+        "lunch_cutoff": app_settings.minutes_to_label(cfg["lunch_end_minutes"]),
+        "lunch_minutes": cfg["lunch_minutes"],
     })
 
 
@@ -972,8 +986,12 @@ def analysis_person_detail(request, person_id):
         raise Http404("La persona solicitada no existe.") from exc
     _, _, month_value, fortnight, start_date, end_date = _analysis_period(request)
     assignments = assignments_between(start_date, end_date)
-    daily_metrics = assignment_period_metrics([person], assignments)
-    summaries, _totals = summarize_period([person], assignments, daily_metrics)
+    config = app_settings.metrics_config()
+    cfg = config or metrics.DEFAULT_CONFIG
+    daily_metrics = assignment_period_metrics([person], assignments, config=config)
+    summaries, _totals = summarize_period(
+        [person], assignments, daily_metrics, config=config
+    )
     branches = {branch.pk: branch.name for branch in Branch.objects.all()}
     rows = assignment_detail_rows([person], assignments, daily_metrics, branches)
     duplicate_names = name_counts(Person.objects.filter(is_active=True))
@@ -986,8 +1004,8 @@ def analysis_person_detail(request, person_id):
         "end_date": end_date,
         "month_value": month_value,
         "fortnight": fortnight,
-        "day_shift_start": DAY_SHIFT_START_HOUR,
-        "day_shift_end": DAY_SHIFT_END_HOUR,
+        "day_shift_start": cfg["day_shift_start_hour"],
+        "day_shift_end": cfg["day_shift_end_hour"],
     })
 
 
@@ -1040,6 +1058,133 @@ def analysis_export(request):
         request, default_fortnight="1"
     )
     payload = fortnight_workbook(
-        start_date, end_date, list(Person.objects.filter(is_active=True))
+        start_date,
+        end_date,
+        list(Person.objects.filter(is_active=True)),
+        config=app_settings.metrics_config(),
     )
     return workbook_response(payload, f"turnos_{start_date:%Y-%m}_{start_date.day:02d}-{end_date.day:02d}.xlsx")
+
+
+def _backups_context(message=""):
+    entries = backup.list_backups()
+    return {
+        "backups": entries,
+        "backup_dir": str(backup.backup_dir()),
+        "message": message,
+    }
+
+
+@app_login_required
+@admin_required
+def backups(request):
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        if action == "create":
+            path = backup.create_backup()
+            retention = int(app_settings.value("backup_retention") or 0)
+            if retention > 0:
+                backup.prune_backups(retention)
+            _record_change(request, "Respaldo creado", path.name)
+            return render_screen(request, "backups/content.html", _backups_context(
+                "Respaldo creado."
+            ))
+        if action == "delete":
+            name = request.POST.get("name", "")
+            resolved = backup.resolve_backup(name)
+            if resolved is None:
+                raise Http404("El respaldo solicitado no existe.")
+            resolved.unlink()
+            _record_change(request, "Respaldo eliminado", name)
+            return render_screen(request, "backups/content.html", _backups_context(
+                "Respaldo eliminado."
+            ))
+        raise Http404("Acción no válida.")
+    return render_screen(request, "backups/content.html", _backups_context())
+
+
+@app_login_required
+@admin_required
+def backup_download(request, name):
+    resolved = backup.resolve_backup(name)
+    if resolved is None:
+        raise Http404("El respaldo solicitado no existe.")
+    return FileResponse(
+        open(resolved, "rb"),
+        as_attachment=True,
+        filename=resolved.name,
+    )
+
+
+def _app_settings_initial(obj):
+    if obj is None:
+        obj = AppSettings()
+    return {
+        "regular_day_hours": obj.regular_day_minutes / 60,
+        "day_shift_start": app_settings.minutes_to_time(
+            obj.day_shift_start_hour * 60
+        ),
+        "day_shift_end": app_settings.minutes_to_time(
+            obj.day_shift_end_hour * 60
+        ),
+        "lunch_enabled": obj.lunch_enabled,
+        "lunch_minutes": obj.lunch_minutes,
+        "lunch_start": app_settings.minutes_to_time(obj.lunch_start_minutes),
+        "lunch_end": app_settings.minutes_to_time(obj.lunch_end_minutes),
+        "lunch_minimum_hours": obj.lunch_minimum_shift_minutes / 60,
+        "company_name": obj.company_name,
+        "default_theme": obj.default_theme,
+        "toast_duration_ms": obj.toast_duration_ms,
+        "time_zone": obj.time_zone,
+        "backup_dir": obj.backup_dir,
+        "backup_retention": obj.backup_retention,
+    }
+
+
+def _app_settings_save(obj, cleaned):
+    if obj is None:
+        obj = AppSettings()
+    obj.regular_day_minutes = int(round(float(cleaned["regular_day_hours"]) * 60))
+    obj.day_shift_start_hour = cleaned["day_shift_start"].hour
+    obj.day_shift_end_hour = cleaned["day_shift_end"].hour
+    obj.lunch_enabled = cleaned["lunch_enabled"]
+    obj.lunch_minutes = cleaned["lunch_minutes"]
+    obj.lunch_start_minutes = app_settings.time_to_minutes(cleaned["lunch_start"])
+    obj.lunch_end_minutes = app_settings.time_to_minutes(cleaned["lunch_end"])
+    obj.lunch_minimum_shift_minutes = int(
+        round(float(cleaned["lunch_minimum_hours"]) * 60)
+    )
+    obj.company_name = cleaned["company_name"].strip()
+    obj.default_theme = cleaned["default_theme"]
+    obj.toast_duration_ms = cleaned["toast_duration_ms"]
+    obj.time_zone = cleaned["time_zone"]
+    obj.backup_dir = (cleaned["backup_dir"] or "").strip()
+    obj.backup_retention = cleaned["backup_retention"]
+    obj.save()
+
+
+@app_login_required
+@admin_required
+def app_settings_view(request):
+    obj = app_settings.get_settings()
+    message = ""
+    if request.method == "POST":
+        if request.POST.get("action") == "reset":
+            form = AppSettingsForm(initial=_app_settings_initial(None))
+            message = "Valores predeterminados cargados. Pulsa Guardar para aplicarlos."
+        else:
+            form = AppSettingsForm(request.POST)
+            if form.is_valid():
+                _app_settings_save(obj, form.cleaned_data)
+                _record_change(request, "Ajustes actualizados")
+                message = "Ajustes guardados."
+                form = AppSettingsForm(
+                    initial=_app_settings_initial(app_settings.get_settings())
+                )
+    else:
+        form = AppSettingsForm(initial=_app_settings_initial(obj))
+    return render_screen(request, "settings/content.html", {
+        "form": form,
+        "message": message,
+    })
+
