@@ -2412,6 +2412,8 @@ class AppSettingsTests(TestCase):
         self.assertContains(response, "Jornada normal")
         self.assertContains(response, "Nombre de la empresa")
         self.assertContains(response, "value=\"7.0\"")
+        self.assertContains(response, "Fin de la ventana de almuerzo (exclusivo)")
+        self.assertContains(response, "Ventana efectiva")
 
     def test_gear_icon_only_for_admin(self):
         self.client.force_login(self.admin)

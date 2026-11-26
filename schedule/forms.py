@@ -411,7 +411,13 @@ class AppSettingsForm(forms.Form):
         min_value=0, max_value=240, label="Duración del almuerzo (min)"
     )
     lunch_start = forms.TimeField(label="Inicio de la ventana de almuerzo")
-    lunch_end = forms.TimeField(label="Fin de la ventana de almuerzo")
+    lunch_end = forms.TimeField(
+        label="Fin de la ventana de almuerzo (exclusivo)",
+        help_text=(
+            "La ventana cubre desde el inicio hasta un minuto antes del fin: "
+            "con fin 14:00 aplica hasta 13:59."
+        ),
+    )
     lunch_minimum_hours = forms.DecimalField(
         min_value=0, max_value=24, max_digits=4, decimal_places=2,
         label="Almuerzo desde (horas de turno)",

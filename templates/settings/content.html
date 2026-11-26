@@ -24,8 +24,9 @@
       </div>
       <div class="form-grid">
         <div class="form-field">{{ form.lunch_start.label_tag }}{{ form.lunch_start }}{% if form.lunch_start.errors %}<div class="field-errors">{{ form.lunch_start.errors }}</div>{% endif %}</div>
-        <div class="form-field">{{ form.lunch_end.label_tag }}{{ form.lunch_end }}{% if form.lunch_end.errors %}<div class="field-errors">{{ form.lunch_end.errors }}</div>{% endif %}</div>
+        <div class="form-field">{{ form.lunch_end.label_tag }}{{ form.lunch_end }}{% if form.lunch_end.errors %}<div class="field-errors">{{ form.lunch_end.errors }}</div>{% else %}<small class="muted">{{ form.lunch_end.help_text }}</small>{% endif %}</div>
       </div>
+      <p class="form-hint"><span class="form-hint-icon" aria-hidden="true">i</span><span>Ventana efectiva: <strong id="lunch-window-value">—</strong>. El fin es exclusivo: con fin 14:00 el almuerzo aplica hasta 13:59.</span></p>
     </fieldset>
 
     <fieldset class="settings-group">
@@ -51,4 +52,42 @@
       <button class="button button-primary" type="submit">Guardar ajustes</button>
     </div>
   </form>
+  <script>
+    (function () {
+      function fmt(minutes) {
+        minutes = ((minutes % 1440) + 1440) % 1440;
+        var h = Math.floor(minutes / 60);
+        var m = minutes % 60;
+        return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+      }
+      function toMinutes(value) {
+        var parts = (value || "").split(":");
+        if (parts.length !== 2) return null;
+        var h = parseInt(parts[0], 10);
+        var m = parseInt(parts[1], 10);
+        if (isNaN(h) || isNaN(m)) return null;
+        return h * 60 + m;
+      }
+      function update() {
+        var start = document.getElementById("id_lunch_start");
+        var end = document.getElementById("id_lunch_end");
+        var out = document.getElementById("lunch-window-value");
+        if (!start || !end || !out) return;
+        var s = toMinutes(start.value);
+        var e = toMinutes(end.value);
+        if (s === null || e === null) {
+          out.textContent = "—";
+        } else if (e <= s) {
+          out.textContent = "rango inválido";
+        } else {
+          out.textContent = fmt(s) + "–" + fmt(e - 1);
+        }
+      }
+      var start = document.getElementById("id_lunch_start");
+      var end = document.getElementById("id_lunch_end");
+      if (start) start.addEventListener("input", update);
+      if (end) end.addEventListener("input", update);
+      update();
+    })();
+  </script>
 </section>
