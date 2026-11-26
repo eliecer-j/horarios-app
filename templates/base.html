@@ -70,6 +70,26 @@
       localStorage.setItem("turnos-theme", nextTheme);
     }
     applyTheme(localStorage.getItem("turnos-theme") === "dark" ? "dark" : "light");
+    function dismissToast(toast) {
+      if (!toast || toast.dataset.dismissing === "1") return;
+      toast.dataset.dismissing = "1";
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        toast.remove();
+        return;
+      }
+      toast.classList.add("is-hiding");
+      toast.addEventListener("animationend", function () { toast.remove(); }, { once: true });
+      // Respaldo por si animationend no se dispara.
+      setTimeout(function () { toast.remove(); }, 500);
+    }
+    function initToasts() {
+      document.querySelectorAll(".notice-toast:not([data-toast-ready])").forEach(function (toast) {
+        toast.dataset.toastReady = "1";
+        const close = toast.querySelector(".notice-toast-close");
+        if (close) close.addEventListener("click", function () { dismissToast(toast); });
+        setTimeout(function () { dismissToast(toast); }, 4000);
+      });
+    }
     function updateActiveNavigation() {
       const path = window.location.pathname;
       const activeSection = path === "/" || path.startsWith("/week/")
@@ -136,17 +156,20 @@
       prepareScheduleContent();
       if (isPageSwap(event)) restorePreservedScroll();
       openPendingDialogs();
+      initToasts();
     });
     document.body.addEventListener("htmx:afterSettle", function (event) {
       updateActiveNavigation();
       prepareScheduleContent();
       openPendingDialogs();
       if (isPageSwap(event)) restorePreservedScroll();
+      initToasts();
     });
     document.addEventListener("DOMContentLoaded", function () {
       updateActiveNavigation();
       prepareScheduleContent();
       openPendingDialogs();
+      initToasts();
       const personForm = document.getElementById("person-form-card");
       if (personForm) personForm.scrollIntoView({block: "start", behavior: "instant"});
     });

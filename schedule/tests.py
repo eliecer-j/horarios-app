@@ -1262,6 +1262,9 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertContains(page, 'pattern="(?:[01]\\d|2[0-3])[:.,][0-5]\\d"', html=False)
         self.assertContains(page, 'data-time-input', html=False)
         self.assertContains(page, "Observación (opcional)")
+        self.assertContains(page, "Horario del turno")
+        self.assertContains(page, "08:00–16:00")
+        self.assertContains(page, "Inicio programado 08:00")
 
         response = self.client.post(
             reverse(
@@ -1772,6 +1775,10 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertContains(novelty_page, 'name="actual_start_time_2"')
         self.assertContains(novelty_page, "Llegada real 1")
         self.assertContains(novelty_page, "Llegada real 2")
+        self.assertContains(novelty_page, "Horario del turno")
+        self.assertContains(novelty_page, "10:00–14:00 / 17:00–18:30")
+        self.assertContains(novelty_page, "Inicio programado 10:00")
+        self.assertContains(novelty_page, "reanuda 17:00")
 
         response = self.client.post(
             reverse(

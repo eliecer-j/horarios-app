@@ -207,6 +207,17 @@ def _schedule_context(
         "edit_day": edit[1] if edit else None,
         "edit_day_name": DAYS[edit[1]] if edit else "",
         "edit_date": week_start + timedelta(days=edit[1]) if edit else None,
+        "edit_branch": next(
+            (
+                branch
+                for branch in branches
+                if branch.pk
+                == (assignments.get((edit[0], edit[1])) or {}).get("branch_id")
+            ),
+            None,
+        )
+        if edit
+        else None,
         "edit_form": form,
         "branches": branches,
         "branch_options": branch_options,
