@@ -37,5 +37,6 @@ urlpatterns = [
     ),
     path("logs/", views.logs, name="logs"),
     path("exports/schedule/", views.schedule_export, name="schedule_export"),
+    path("exports/novelties/", views.novelties_export, name="novelties_export"),
     path("exports/analysis/", views.analysis_export, name="analysis_export"),
 ]

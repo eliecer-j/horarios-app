@@ -286,6 +286,23 @@ def person_display_name(person, duplicate_names=None):
     return person.name
 
 
+def short_person_name(name):
+    """Versión compacta para la grilla por sucursal.
+
+    Los nombres se guardan como apellidos y nombres. Se descartan los dos
+    primeros tokens (apellidos) y se muestran los dos primeros nombres. Si
+    solo hay dos tokens, se asume un apellido y un nombre.
+    """
+    parts = str(name or "").split()
+    if not parts:
+        return ""
+    if len(parts) >= 3:
+        given_names = parts[2:]
+    else:
+        given_names = parts[1:] or parts[:1]
+    return " ".join(given_names[:2])
+
+
 def name_counts(people):
     counts = {}
     for person in people:

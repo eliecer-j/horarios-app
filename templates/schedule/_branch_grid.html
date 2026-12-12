@@ -1,0 +1,103 @@
+{% load schedule_tags %}
+{% url week_route week_start|date:'Y-m-d' as week_url %}
+<div class="schedule-wrap schedule-grid-scroll card">
+  {% if not branch_columns %}
+    <div class="notice notice-warning branch-empty-notice" role="alert">
+      No hay sucursales activas. <a href="{% url 'branches' %}" hx-get="{% url 'branches' %}" hx-target="#page-content" hx-push-url="true">Crea una sucursal</a> para planificar turnos por sucursal.
+    </div>
+  {% endif %}
+  <table class="schedule-table branch-schedule-table{% if branch_columns|length > 7 %} branch-grid-many{% endif %}">
+    <caption class="sr-only">Grilla semanal de turnos por sucursal: días y sucursales · {{ week_label }}</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="day-heading">Día</th>
+        {% for branch in branch_columns %}
+          <th scope="col" class="branch-heading" style="--branch-color: {{ branch.color }}">
+            <span class="branch-heading-rotated">
+              <span class="branch-color-dot" aria-hidden="true"></span>
+              <span class="branch-name-text" title="{{ branch.name }}">{{ branch.name }}</span>
+            </span>
+            {% if not branch.is_active %}<span class="branch-inactive">Inactiva</span>{% endif %}
+          </th>
+        {% endfor %}
+        <th scope="col" class="branch-rest-heading">Sin sucursal</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in branch_rows %}
+        <tr>
+          <th scope="row" class="branch-day-cell {% if row.is_today %}today-heading{% endif %}"{% if row.is_today %} aria-current="date"{% endif %}>
+            {{ row.label }}<span>{{ row.date|date:'d/m' }}</span>
+          </th>
+          {% for cell in row.cells %}
+            <td class="branch-cell{% if row.is_today %} today-column{% endif %}" style="--branch-color: {{ cell.branch.color }}">
+              <div class="branch-cell-list">
+                {% for entry in cell.entries %}
+                  {% if can_edit %}
+                    <a class="branch-person-chip{% if entry.novelty %} has-novelty{% endif %}"
+                      data-person-search="{{ entry.person.name }} {{ entry.person.dni|default:'' }} {{ entry.display_name }}"
+                      href="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;edit={{ entry.person.pk }}-{{ row.index }}"
+                      hx-get="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;edit={{ entry.person.pk }}-{{ row.index }}"
+                      hx-target="#page-content" hx-swap="innerHTML"
+                      title="Editar turno de {{ entry.display_name }} · {{ cell.branch.name }} · {{ row.label }} {{ row.date|date:'d/m/Y' }}">
+                  {% else %}
+                    <span class="branch-person-chip shift-cell-readonly{% if entry.novelty %} has-novelty{% endif %}"
+                      data-person-search="{{ entry.person.name }} {{ entry.person.dni|default:'' }} {{ entry.display_name }}"
+                      title="{{ entry.display_name }} · {{ cell.branch.name }} · {{ row.label }} {{ row.date|date:'d/m/Y' }}">
+                  {% endif %}
+                    {% if entry.novelty %}
+                      <span class="novelty-dot novelty-dot-{{ entry.novelty.kind }}" role="img"
+                        aria-label="Novedad: {{ entry.novelty.kind_label }}"
+                        title="Novedad: {{ entry.novelty.kind_label }}{% if entry.novelty.actual_start_time %} · Llegada 1: {{ entry.novelty.actual_start_time }}{% endif %}{% if entry.novelty.actual_start_time_2 %} · Llegada 2: {{ entry.novelty.actual_start_time_2 }}{% endif %}{% if entry.novelty.observation %} · {{ entry.novelty.observation }}{% endif %}"></span>
+                    {% endif %}
+                    <span class="branch-chip-name">{{ entry.short_name|capitalize }}</span>
+                    <span class="branch-chip-time">{{ entry.start_time }}–{{ entry.end_time }}{% if entry.start_time_2 and entry.end_time_2 %} / {{ entry.start_time_2 }}–{{ entry.end_time_2 }}{% endif %}</span>
+                  {% if can_edit %}</a>{% else %}</span>{% endif %}
+                {% endfor %}
+                {% if can_edit %}
+                  <a class="branch-add-cell"
+                    href="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;add={{ cell.branch.pk }}-{{ row.index }}"
+                    hx-get="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;add={{ cell.branch.pk }}-{{ row.index }}"
+                    hx-target="#page-content" hx-swap="innerHTML"
+                    aria-label="Agregar persona a {{ cell.branch.name }} el {{ row.label }} {{ row.date|date:'d/m/Y' }}">+</a>
+                {% endif %}
+              </div>
+            </td>
+          {% endfor %}
+          <td class="branch-cell branch-rest-cell{% if row.is_today %} today-column{% endif %}">
+            <div class="branch-cell-list">
+              {% for entry in row.rest_entries %}
+                {% if entry.kind != 'vacation' and can_edit %}
+                  <a class="branch-person-chip branch-rest-chip"
+                    data-person-search="{{ entry.person.name }} {{ entry.person.dni|default:'' }} {{ entry.display_name }}"
+                    href="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;edit={{ entry.person.pk }}-{{ row.index }}"
+                    hx-get="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;edit={{ entry.person.pk }}-{{ row.index }}"
+                    hx-target="#page-content" hx-swap="innerHTML"
+                    title="Editar {{ entry.kind_label }} de {{ entry.display_name }} · {{ row.label }} {{ row.date|date:'d/m/Y' }}">
+                {% else %}
+                  <span class="branch-person-chip branch-rest-chip{% if entry.kind == 'vacation' %} branch-vacation-chip{% endif %}{% if entry.kind == 'vacation' %} shift-cell-readonly{% endif %}"
+                    data-person-search="{{ entry.person.name }} {{ entry.person.dni|default:'' }} {{ entry.display_name }}"
+                    title="{{ entry.display_name }} · {{ entry.kind_label }} · {{ row.label }} {{ row.date|date:'d/m/Y' }}">
+                {% endif %}
+                  <span class="branch-chip-name">{{ entry.short_name|capitalize }}</span>
+                  <span class="branch-chip-time">{{ entry.kind_label }}</span>
+                {% if entry.kind != 'vacation' and can_edit %}</a>{% else %}</span>{% endif %}
+              {% endfor %}
+              {% if can_edit %}
+                <a class="branch-add-cell"
+                  href="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;add=0-{{ row.index }}"
+                  hx-get="{{ week_url }}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}&amp;add=0-{{ row.index }}"
+                  hx-target="#page-content" hx-swap="innerHTML"
+                  aria-label="Agregar persona sin sucursal el {{ row.label }} {{ row.date|date:'d/m/Y' }}">+</a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="empty-state grid-search-empty" data-grid-search-empty hidden>
+    <h2>Sin coincidencias</h2>
+    <p data-grid-search-empty-text></p>
+  </div>
+</div>

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 
 from django.contrib import admin as django_admin
@@ -21,7 +21,14 @@ from .metrics import (
 )
 from .models import AssignmentNovelty, AuditLog, Branch, Person, VacationPeriod
 from .permissions import READONLY_GROUP, user_can_edit
-from .services import assignments_between, clear_week, delete_branch, monday_of, week_assignments
+from .services import (
+    assignments_between,
+    clear_week,
+    delete_branch,
+    monday_of,
+    short_person_name,
+    week_assignments,
+)
 from .templatetags.schedule_tags import capitalize, signed_class
 
 
@@ -104,6 +111,106 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertContains(unfiltered, "Ana Torres")
         self.assertContains(unfiltered, "Beto Ruiz")
 
+    def test_branch_view_groups_shifts_by_day_and_branch(self):
+        other_person = Person.objects.create(name="Beto Ruiz")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '12:00', '20:00', 'work')",
+                [self.week_start.isoformat(), other_person.pk, self.branch.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "branch-schedule-table")
+        self.assertContains(response, "branch-heading-rotated")
+        self.assertContains(response, "branch-name-text")
+        self.assertContains(response, "Por sucursal")
+        self.assertContains(response, "Sin sucursal")
+        self.assertContains(response, "Ana Torres")
+        self.assertContains(response, "Beto Ruiz")
+        self.assertContains(response, "08:00–16:00")
+        self.assertContains(response, "12:00–20:00")
+
+    def test_short_person_name_uses_given_names(self):
+        self.assertEqual(short_person_name("ARZUZA BAÑOS NURIS ESTHER"), "NURIS ESTHER")
+        self.assertEqual(short_person_name("MALDONADO ELIECER"), "ELIECER")
+        self.assertEqual(short_person_name("ARZUZA BAÑOS NURIS"), "NURIS")
+        self.assertEqual(short_person_name(""), "")
+
+    def test_branch_view_shows_rests_in_unassigned_column(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, NULL, NULL, NULL, 'rest')",
+                [self.week_start.isoformat(), self.person.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch"},
+        )
+        self.assertContains(response, "Sin sucursal")
+        self.assertContains(response, "Ana Torres")
+        self.assertContains(response, "Descanso")
+
+    def test_branch_add_picker_lists_only_available_people(self):
+        other_person = Person.objects.create(name="Beto Ruiz")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "add": f"0-0"},
+        )
+        self.assertEqual(response.status_code, 200)
+        candidate_names = [person.name for person in response.context["add_candidates"]]
+        self.assertEqual(candidate_names, [other_person.name])
+        self.assertContains(response, "branch-add-dialog")
+
+    def test_branch_add_picker_prefills_the_selected_branch(self):
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {
+                "view": "branch",
+                "edit": f"{self.person.pk}-0",
+                "preset_branch": str(self.branch.pk),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["edit_form"].initial["branch"], self.branch.pk
+        )
+
+    def test_saving_shift_keeps_the_branch_view(self):
+        response = self.client.post(
+            reverse("assignment_save", args=[self.week_start.isoformat(), self.person.pk, 0]),
+            {
+                "status": "work",
+                "branch": self.branch.pk,
+                "start_time": "08:00",
+                "end_time": "16:00",
+                "branch_filter": "",
+                "view": "branch",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "branch-schedule-table")
+        self.assertContains(response, "Ana Torres")
+
     def test_saving_shift_does_not_auto_filter_by_its_branch(self):
         other_person = Person.objects.create(name="Beto Ruiz")
         other_branch = Branch.objects.create(name="Norte", color="#EB5757")
@@ -163,6 +270,9 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertContains(schedule_response, "Saltar al contenido")
         self.assertContains(schedule_response, 'id="page-content" tabindex="-1"')
         self.assertContains(schedule_response, "Grilla semanal de turnos")
+        self.assertContains(schedule_response, "sidebar-handle")
+        self.assertContains(schedule_response, "sidebar-pin")
+        self.assertContains(schedule_response, 'aria-label="Fijar menú"')
 
         pending_response = self.client.get(
             reverse("schedule", args=[self.week_start.isoformat()]),
@@ -1869,6 +1979,70 @@ class LegacyDatabaseViewsTests(TestCase):
             response["Content-Type"],
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
+
+    def test_schedule_export_branch_view_uses_days_as_rows(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule_export"),
+            {
+                "start": self.week_start.isoformat(),
+                "end": self.week_start.isoformat(),
+                "view": "branch",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        sheet = load_workbook(BytesIO(response.content), read_only=True).active
+        self.assertEqual(sheet["A2"].value, "Día")
+        self.assertEqual(sheet["B2"].value, "Centro")
+        self.assertEqual(sheet["C2"].value, "Sin sucursal")
+        self.assertTrue(sheet["A3"].value.startswith("Lun"))
+        self.assertIn("Ana Torres", sheet["B3"].value)
+        self.assertIn("08:00–16:00", sheet["B3"].value)
+
+    def test_novelties_export_lists_active_novelties_in_range(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+        AssignmentNovelty.objects.create(
+            week_start=self.week_start,
+            person_id=self.person.pk,
+            day=0,
+            kind=AssignmentNovelty.LATE_ARRIVAL,
+            actual_start_time=time(9, 10),
+            observation="Llegó tarde",
+        )
+        AssignmentNovelty.objects.create(
+            week_start=self.week_start,
+            person_id=self.person.pk,
+            day=1,
+            kind=AssignmentNovelty.CALAMITY,
+            archived_at=timezone.now(),
+        )
+
+        response = self.client.get(
+            reverse("novelties_export"),
+            {"start": self.week_start.isoformat(), "end": self.week_start.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        sheet = load_workbook(BytesIO(response.content), read_only=True).active
+        self.assertEqual(sheet["A2"].value, "Persona")
+        self.assertEqual(sheet["A3"].value, "Ana Torres")
+        self.assertTrue(sheet["B3"].value.startswith("Lun"))
+        self.assertEqual(sheet["C3"].value, "Llegada tarde")
+        self.assertEqual(sheet["D3"].value, "Centro")
+        self.assertEqual(sheet["E3"].value, "08:00–16:00")
+        self.assertEqual(sheet["F3"].value, "09:10")
+        self.assertEqual(sheet["H3"].value, "Llegó tarde")
+        self.assertEqual(sheet.max_row, 3)
 
     def test_incapacity_appears_in_both_excel_exports(self):
         assignment_response = self.client.post(

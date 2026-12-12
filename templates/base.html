@@ -6,6 +6,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Turnos · Gestión semanal</title>
+  <script>
+    try {
+      if (localStorage.getItem("turnos-sidebar-pinned") === "1") {
+        document.documentElement.classList.add("sidebar-pinned");
+      }
+    } catch (error) {
+      // Sin localStorage disponible: la barra queda auto-oculta.
+    }
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -22,6 +31,7 @@
   <a class="skip-link" href="#page-content">Saltar al contenido</a>
   <div class="app-shell">
     <aside class="sidebar" aria-label="Barra lateral">
+      <span class="sidebar-handle" aria-hidden="true">›</span>
       <a href="{% url 'home' %}" hx-get="{% url 'home' %}" hx-target="#page-content" hx-push-url="true" class="brand">
         <span class="brand-mark" aria-hidden="true">T</span><span>Turnos</span>
       </a>
@@ -45,6 +55,7 @@
           <button type="submit" class="nav-link"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span> Salir</button>
         </form>
         {% endif %}
+        <button type="button" class="nav-link sidebar-pin" aria-pressed="false" aria-label="Fijar menú" onclick="toggleSidebarPin()"><span aria-hidden="true">»</span><span class="sidebar-pin-label">Fijar menú</span></button>
         <button type="button" class="nav-link theme-toggle" aria-pressed="false" aria-label="Activar tema oscuro" onclick="toggleTheme()"><span aria-hidden="true">◐</span> Cambiar tema</button>
       </div>
     </aside>
@@ -70,6 +81,70 @@
       localStorage.setItem("turnos-theme", nextTheme);
     }
     applyTheme(localStorage.getItem("turnos-theme") === "dark" ? "dark" : "light");
+    function applySidebarPin(pinned) {
+      document.documentElement.classList.toggle("sidebar-pinned", pinned);
+      const pin = document.querySelector(".sidebar-pin");
+      if (!pin) return;
+      pin.setAttribute("aria-pressed", String(pinned));
+      pin.setAttribute("aria-label", pinned ? "Soltar menú" : "Fijar menú");
+      const label = pin.querySelector(".sidebar-pin-label");
+      if (label) label.textContent = pinned ? "Soltar menú" : "Fijar menú";
+    }
+    function toggleSidebarPin() {
+      const pinned = !document.documentElement.classList.contains("sidebar-pinned");
+      try {
+        localStorage.setItem("turnos-sidebar-pinned", pinned ? "1" : "0");
+      } catch (error) {
+        // El pin funciona solo durante la sesión si no hay localStorage.
+      }
+      applySidebarPin(pinned);
+    }
+    (function initSidebarPin() {
+      let pinned = false;
+      try {
+        pinned = localStorage.getItem("turnos-sidebar-pinned") === "1";
+      } catch (error) {
+        pinned = false;
+      }
+      applySidebarPin(pinned);
+    })();
+    document.addEventListener("click", function (event) {
+      const sidebar = document.querySelector(".sidebar");
+      if (!sidebar) return;
+      if (event.target.closest(".sidebar .nav-list a, .sidebar .brand")) {
+        document.documentElement.classList.add("sidebar-engaged");
+        return;
+      }
+      if (!event.target.closest(".sidebar")) {
+        document.documentElement.classList.remove("sidebar-engaged");
+        const active = document.activeElement;
+        if (active && sidebar.contains(active) && typeof active.blur === "function") {
+          active.blur();
+        }
+      }
+    });
+    (function initSidebarFocus() {
+      const sidebar = document.querySelector(".sidebar");
+      if (!sidebar) return;
+      sidebar.addEventListener("focusin", function (event) {
+        if (event.target.closest(".nav-list a, .brand")) {
+          document.documentElement.classList.add("sidebar-engaged");
+        }
+      });
+      sidebar.addEventListener("mouseleave", function () {
+        if (document.documentElement.classList.contains("sidebar-pinned")) return;
+        document.documentElement.classList.remove("sidebar-engaged");
+        const active = document.activeElement;
+        if (active && sidebar.contains(active) && typeof active.blur === "function") {
+          active.blur();
+        }
+      });
+    })();
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        document.documentElement.classList.remove("sidebar-engaged");
+      }
+    });
     function dismissToast(toast) {
       if (!toast || toast.dataset.dismissing === "1") return;
       toast.dataset.dismissing = "1";
@@ -123,6 +198,8 @@
     function openPendingDialogs() {
       const dialog = document.getElementById("assignment-dialog");
       if (dialog && !dialog.open) dialog.showModal();
+      const addDialog = document.getElementById("branch-add-dialog");
+      if (addDialog && !addDialog.open) addDialog.showModal();
       const analysisDialog = document.getElementById("analysis-detail-dialog");
       if (analysisDialog && !analysisDialog.open) analysisDialog.showModal();
     }
@@ -239,6 +316,40 @@
       const raw = typeof rawQuery === "string" ? rawQuery : input.value;
       if (input.value !== raw) input.value = raw;
       const term = normalizeSearchText(raw.trim());
+      const branchTable = document.querySelector(".branch-schedule-table");
+      if (branchTable) {
+        const chips = Array.prototype.slice.call(
+          branchTable.querySelectorAll(".branch-person-chip")
+        );
+        let chipsVisible = 0;
+        chips.forEach(function (chip) {
+          const haystack = chip.getAttribute("data-person-search") || chip.textContent;
+          const matches =
+            !term || normalizeSearchText(haystack).indexOf(term) !== -1;
+          chip.hidden = !matches;
+          if (matches) chipsVisible += 1;
+        });
+        const total = chips.length;
+        const clear = document.querySelector("[data-grid-search-clear]");
+        if (clear) clear.hidden = !raw;
+        const status = document.querySelector("[data-grid-search-status]");
+        if (status) {
+          status.hidden = !term;
+          status.textContent = term
+            ? "Mostrando " + chipsVisible + " de " + total + (total === 1 ? " persona" : " personas")
+            : "";
+        }
+        const empty = document.querySelector("[data-grid-search-empty]");
+        if (empty) {
+          const noMatch = Boolean(term) && total > 0 && chipsVisible === 0;
+          empty.hidden = !noMatch;
+          if (noMatch) {
+            const text = empty.querySelector("[data-grid-search-empty-text]");
+            if (text) text.textContent = "No hay personas que coincidan con “" + raw.trim() + "”.";
+          }
+        }
+        return;
+      }
       const body = table.tBodies[0];
       const rows = body
         ? Array.prototype.filter.call(body.rows, function (row) {

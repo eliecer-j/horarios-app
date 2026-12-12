@@ -3,11 +3,16 @@
   <header class="page-header schedule-page-header">
     <div>
       <h1>{% if novelties_mode %}Novedades{% else %}Turnos{% endif %}</h1>
-      <p class="muted schedule-description">{% if not can_edit %}Vista de solo lectura: puedes consultar todo, pero no modificarlo.{% elif novelties_mode %}Registra llegadas tarde y la hora real de llegada.{% else %}Haz clic en una celda para asignar sucursal, horario o descanso.{% endif %}</p>
+      <p class="muted schedule-description">{% if not can_edit %}Vista de solo lectura: puedes consultar todo, pero no modificarlo.{% elif novelties_mode %}Registra llegadas tarde y la hora real de llegada.{% elif branch_view %}Haz clic en una persona para editar su turno o en + para agregar a otra en esa sucursal.{% else %}Haz clic en una celda para asignar sucursal, horario o descanso.{% endif %}</p>
     </div>
     
     <div class="header-actions schedule-header-actions">
-      <a class="button button-secondary small-button" href="{% url 'schedule_export' %}?start={{ week_start|date:'Y-m-d' }}&amp;end={{ week_end|date:'Y-m-d' }}">Descargar grilla</a>
+      <a class="button button-secondary small-button"
+        {% if novelties_mode %}
+          href="{% url 'novelties_export' %}?start={{ week_start|date:'Y-m-d' }}&amp;end={{ week_end|date:'Y-m-d' }}"
+        {% else %}
+          href="{% url 'schedule_export' %}?start={{ week_start|date:'Y-m-d' }}&amp;end={{ week_end|date:'Y-m-d' }}&amp;view={{ view_mode }}&amp;branch={{ branch_filter|urlencode }}"
+        {% endif %}>{% if novelties_mode %}Descargar novedades{% else %}Descargar grilla{% endif %}</a>
       {% if not novelties_mode %}
       <!--
         <form method="post" action="{% url 'schedule_clear' week_start|date:'Y-m-d' %}" hx-post="{% url 'schedule_clear' week_start|date:'Y-m-d' %}" hx-target="#page-content" hx-swap="innerHTML" hx-confirm="¿Quitar todos los turnos de esta semana?">
@@ -20,32 +25,36 @@
   
   </header>
 
-  <section class="schedule-mode-banner" aria-label="{% if novelties_mode %}Modo Novedades{% else %}Modo Turnos{% endif %}">
-    <span class="schedule-mode-icon" aria-hidden="true">{% if novelties_mode %}✦{% else %}▦{% endif %}</span>
+  {% if novelties_mode %}
+  <section class="schedule-mode-banner" aria-label="Modo Novedades">
+    <span class="schedule-mode-icon" aria-hidden="true">✦</span>
     <div class="schedule-mode-copy">
-      <strong>{% if novelties_mode %}MODO NOVEDADES{% else %}MODO TURNOS{% endif %}</strong>
-      <span>{% if novelties_mode %}Registra incidencias y consulta el historial sin modificar los horarios.{% else %}Planifica sucursales, horarios y descansos.{% endif %}</span>
+      <strong>MODO NOVEDADES</strong>
+      <span>Registra incidencias y consulta el historial sin modificar los horarios.</span>
     </div>
-    {% if novelties_mode %}
-      <a class="schedule-mode-link" href="{% url 'schedule' week_start|date:'Y-m-d' %}" hx-get="{% url 'schedule' week_start|date:'Y-m-d' %}" hx-target="#page-content" hx-push-url="true">Ir a Turnos <span aria-hidden="true">→</span></a>
-    {% else %}
-      <a class="schedule-mode-link" href="{% url 'novelties_week' week_start|date:'Y-m-d' %}" hx-get="{% url 'novelties_week' week_start|date:'Y-m-d' %}" hx-target="#page-content" hx-push-url="true">Ir a Novedades <span aria-hidden="true">→</span></a>
-    {% endif %}
+    <a class="schedule-mode-link" href="{% url 'schedule' week_start|date:'Y-m-d' %}" hx-get="{% url 'schedule' week_start|date:'Y-m-d' %}" hx-target="#page-content" hx-push-url="true">Ir a Turnos <span aria-hidden="true">→</span></a>
   </section>
+  {% endif %}
 
-  {% if message %}<div class="notice-toast fixed bottom-5 right-5 z-[70] flex w-[min(22rem,calc(100vw-2.5rem))] items-start gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm shadow-xl ring-1 ring-black/5 dark:border-emerald-800 dark:bg-emerald-950" role="status" aria-live="polite"><svg class="mt-0.5 h-5 w-5 flex-none text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg><span class="flex-1 text-emerald-900 dark:text-emerald-100">{{ message }}</span><button type="button" class="notice-toast-close -m-1.5 flex-none rounded-lg p-1.5 text-emerald-500 transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900" aria-label="Cerrar mensaje" onclick="dismissToast(this.closest('.notice-toast'))"><svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></button></div>{% endif %}
+  {% if message %}<div class="notice-toast fixed top-5 left-0 right-0 z-[70] mx-auto flex w-[min(22rem,calc(100vw-2.5rem))] items-start gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm shadow-xl ring-1 ring-black/5 dark:border-emerald-800 dark:bg-emerald-950" role="status" aria-live="polite"><svg class="mt-0.5 h-5 w-5 flex-none text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg><span class="flex-1 text-emerald-900 dark:text-emerald-100">{{ message }}</span><button type="button" class="notice-toast-close -m-1.5 flex-none rounded-lg p-1.5 text-emerald-500 transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900" aria-label="Cerrar mensaje" onclick="dismissToast(this.closest('.notice-toast'))"><svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></button></div>{% endif %}
 
   <section class="week-toolbar schedule-week-toolbar card">
-    <a class="icon-button" aria-label="Semana anterior" href="{% url week_route previous_week %}" hx-get="{% url week_route previous_week %}" hx-target="#page-content" hx-push-url="true">←</a>
+    <a class="icon-button" aria-label="Semana anterior" href="{% url week_route previous_week %}?view={{ view_mode }}" hx-get="{% url week_route previous_week %}?view={{ view_mode }}" hx-target="#page-content" hx-push-url="true">←</a>
     <label class="sr-only" for="week-picker">Semana seleccionada</label>
-    <select id="week-picker" class="week-select schedule-week-select" onchange="if(this.value) htmx.ajax('GET', '{% if novelties_mode %}/novedades/{% else %}/week/{% endif %}' + this.value + '/', {target:'#page-content', swap:'innerHTML', pushUrl:true})">
+    <select id="week-picker" class="week-select schedule-week-select" onchange="if(this.value) htmx.ajax('GET', '{% if novelties_mode %}/novedades/{% else %}/week/{% endif %}' + this.value + '/?view={{ view_mode }}', {target:'#page-content', swap:'innerHTML', pushUrl:true})">
       {% for option in week_options %}
         <option value="{{ option|date:'Y-m-d' }}" {% if option == week_start %}selected{% endif %}>Semana {{ option|date:'W' }} · {{ option|date:'d M' }}</option>
       {% endfor %}
     </select>
-    <a class="icon-button" aria-label="Semana siguiente" href="{% url week_route next_week %}" hx-get="{% url week_route next_week %}" hx-target="#page-content" hx-push-url="true">→</a>
+    <a class="icon-button" aria-label="Semana siguiente" href="{% url week_route next_week %}?view={{ view_mode }}" hx-get="{% url week_route next_week %}?view={{ view_mode }}" hx-target="#page-content" hx-push-url="true">→</a>
     {% if not is_current_week %}
-      <a class="button button-secondary small-button" href="{% url week_route today_week %}" hx-get="{% url week_route today_week %}" hx-target="#page-content" hx-push-url="true">Hoy</a>
+      <a class="button button-secondary small-button" href="{% url week_route today_week %}?view={{ view_mode }}" hx-get="{% url week_route today_week %}?view={{ view_mode }}" hx-target="#page-content" hx-push-url="true">Hoy</a>
+    {% endif %}
+    {% if not novelties_mode %}
+      <div class="view-toggle" role="group" aria-label="Vista de la grilla">
+        <a class="view-toggle-option {% if view_mode == 'person' %}selected{% endif %}" {% if view_mode == 'person' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?view=person&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=person&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}" hx-target="#page-content" hx-push-url="true">Por persona</a>
+        <a class="view-toggle-option {% if view_mode == 'branch' %}selected{% endif %}" {% if view_mode == 'branch' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key|urlencode }}&amp;branch={{ branch_filter|urlencode }}" hx-target="#page-content" hx-push-url="true">Por sucursal</a>
+      </div>
     {% endif %}
     <label class="sr-only" for="grid-person-search">Buscar persona en la grilla</label>
     <div class="grid-search">
@@ -53,7 +62,11 @@
       <button type="button" class="grid-search-clear" data-grid-search-clear aria-label="Limpiar búsqueda" hidden>×</button>
     </div>
     <span class="toolbar-spacer"></span>
-    <form class="inline-form export-range" method="get" action="{% url 'schedule_export' %}" target="_blank">
+    <form class="inline-form export-range" method="get" action="{% if novelties_mode %}{% url 'novelties_export' %}{% else %}{% url 'schedule_export' %}{% endif %}" target="_blank">
+      {% if not novelties_mode %}
+      <input type="hidden" name="view" value="{{ view_mode }}">
+      <input type="hidden" name="branch" value="{{ branch_filter }}">
+      {% endif %}
       <label class="sr-only" for="export-start">Desde</label>
       <input id="export-start" name="start" type="date" value="{{ week_start|date:'Y-m-d' }}" required>
       <span class="muted">a</span>
@@ -76,11 +89,13 @@
   </section>
 
   <nav class="filter-row schedule-filter-row" aria-label="Filtros de turnos">
-    <a class="filter-chip {% if filter_key == 'all' %}selected{% endif %}" {% if filter_key == 'all' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}{% if branch_filter %}?branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}{% if branch_filter %}?branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Todas</a>
-    <a class="filter-chip {% if filter_key == 'pending' %}selected{% endif %}" {% if filter_key == 'pending' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?filter=pending{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter=pending{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Pendientes</a>
-    <a class="filter-chip {% if filter_key == 'no_rest' %}selected{% endif %}" {% if filter_key == 'no_rest' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?filter=no_rest{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter=no_rest{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Sin descanso</a>
+    <a class="filter-chip {% if filter_key == 'all' %}selected{% endif %}" {% if filter_key == 'all' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?view={{ view_mode }}{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?view={{ view_mode }}{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Todas</a>
+    {% if not branch_view %}
+      <a class="filter-chip {% if filter_key == 'pending' %}selected{% endif %}" {% if filter_key == 'pending' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?filter=pending{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter=pending{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Pendientes</a>
+      <a class="filter-chip {% if filter_key == 'no_rest' %}selected{% endif %}" {% if filter_key == 'no_rest' %}aria-current="true"{% endif %} href="{% url week_route week_start|date:'Y-m-d' %}?filter=no_rest{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter=no_rest{% if branch_filter %}&amp;branch={{ branch_filter }}{% endif %}" hx-target="#page-content" hx-push-url="true">Sin descanso</a>
+    {% endif %}
     <label class="sr-only" for="branch-filter">Filtrar por sucursal</label>
-    <select id="branch-filter" class="branch-select schedule-branch-select" onchange="htmx.ajax('GET', '{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch=' + encodeURIComponent(this.value), {target:'#page-content', swap:'innerHTML', pushUrl:true})">
+    <select id="branch-filter" class="branch-select schedule-branch-select" onchange="htmx.ajax('GET', '{% url week_route week_start|date:'Y-m-d' %}?view={{ view_mode }}&amp;filter={{ filter_key }}&amp;branch=' + encodeURIComponent(this.value), {target:'#page-content', swap:'innerHTML', pushUrl:true})">
       <option value="">Todas las sucursales</option>
       {% for branch in branch_options %}
         <option value="{{ branch.pk }}" {% if branch_filter == branch.pk|stringformat:'s' %}selected{% endif %}>{{ branch.name }}</option>
@@ -91,10 +106,14 @@
 
   <p class="grid-search-status" data-grid-search-status role="status" hidden></p>
 
-  <div class="schedule-wrap schedule-grid-scroll card">
-    {% if not has_people %}
+  {% if not has_people %}
+    <div class="schedule-wrap schedule-grid-scroll card">
       <div class="empty-state"><h2>No hay personas todavía</h2><p>{% if can_edit %}Agrega personas antes de planificar los turnos.{% else %}Todavía no hay personas registradas.{% endif %}</p><a class="button button-primary" href="{% url 'people' %}">Ir a Personas</a></div>
-    {% else %}
+    </div>
+  {% elif branch_view %}
+    {% include "schedule/_branch_grid.html" %}
+  {% else %}
+    <div class="schedule-wrap schedule-grid-scroll card">
       <table class="schedule-table">
         <caption class="sr-only">Grilla semanal de turnos: personas y días · {{ week_label }}</caption>
         <thead><tr><th scope="col" class="person-heading">Persona</th>
@@ -114,8 +133,8 @@
                     {% if cell.branch %}style="--branch-color: {{ cell.branch.color }}"{% endif %}
                     {% if can_edit %}
                       {% if not cell.assignment %}aria-label="Asignar turno de {{ row.display_name|capitalize }} el {{ cell.day.label }} {{ cell.day.date|date:'d/m/Y' }}"{% endif %}
-                      href="{% url week_route week_start|date:'Y-m-d' %}?edit={{ row.person.pk }}-{{ cell.day.index }}&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}"
-                      hx-get="{% url week_route week_start|date:'Y-m-d' %}?edit={{ row.person.pk }}-{{ cell.day.index }}&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}"
+                      href="{% url week_route week_start|date:'Y-m-d' %}?edit={{ row.person.pk }}-{{ cell.day.index }}&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}"
+                      hx-get="{% url week_route week_start|date:'Y-m-d' %}?edit={{ row.person.pk }}-{{ cell.day.index }}&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}"
                       hx-target="#page-content" hx-swap="innerHTML"
                     {% else %}
                       aria-disabled="true"
@@ -189,12 +208,12 @@
         <h2>Sin coincidencias</h2>
         <p data-grid-search-empty-text></p>
       </div>
-    {% endif %}
-  </div>
+    </div>
+  {% endif %}
 
   {% if edit_person %}
     <dialog id="assignment-dialog" class="modal card" aria-labelledby="assignment-title">
-        <div class="modal-header"><div><p class="eyebrow">{{ edit_day_name }} {{ edit_date|date:'d/m/Y' }}{% if edit_branch %} · {{ edit_branch.name }}{% endif %}</p><h2 id="assignment-title">{{ edit_person.name }}</h2></div><a class="icon-button" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-target="#page-content" hx-swap="innerHTML" aria-label="Cerrar">×</a></div>
+        <div class="modal-header"><div><p class="eyebrow">{{ edit_day_name }} {{ edit_date|date:'d/m/Y' }}{% if edit_branch %} · {{ edit_branch.name }}{% endif %}</p><h2 id="assignment-title">{{ edit_person.name }}</h2></div><a class="icon-button" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-target="#page-content" hx-swap="innerHTML" aria-label="Cerrar">×</a></div>
         {% if novelties_mode %}
           <form method="post" action="{% url 'novelty_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-post="{% url 'novelty_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-target="#page-content" hx-swap="innerHTML">
             {% csrf_token %}
@@ -226,13 +245,14 @@
               {% endfor %}
             </div>
             <p class="form-hint"><span class="form-hint-icon" aria-hidden="true">i</span><span>La hora solo se solicita para una llegada tarde; en un turno partido, basta con registrar una de las dos llegadas. “No se presentó” y “Calamidad” se registran con 0 horas. La observación es opcional.</span></p>
-            <div class="modal-actions"><a class="button button-ghost" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-target="#page-content">Cancelar</a><button class="button button-primary" type="submit">Guardar novedad</button></div>
+            <div class="modal-actions"><a class="button button-ghost" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-target="#page-content">Cancelar</a><button class="button button-primary" type="submit">Guardar novedad</button></div>
           </form>
         {% else %}
           {% if not has_branches %}<div class="notice notice-warning" role="alert">Crea una sucursal antes de asignar un turno.</div>{% endif %}
           <form method="post" action="{% url 'assignment_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-post="{% url 'assignment_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-target="#page-content" hx-swap="innerHTML">
             {% csrf_token %}
             <input type="hidden" name="branch_filter" value="{{ branch_filter }}">
+            <input type="hidden" name="view" value="{{ view_mode }}">
             {% if edit_form.non_field_errors %}<div class="field-errors">{{ edit_form.non_field_errors }}</div>{% endif %}
             <div class="form-grid">
               {% for field in edit_form %}
@@ -243,9 +263,37 @@
             </div>
             <p class="form-hint">En un turno partido, completa Entrada 1, Salida 1, Entrada 2 y Salida 2. El tiempo entre las dos salidas y entradas no se cuenta como trabajado.</p>
             <p class="form-hint">Formato de 24 horas HH:MM; por ejemplo 12:00–17:00. También puedes escribir 12.30 y se convertirá en 12:30. Los turnos nocturnos se indican como 22:00–06:00.</p>
-            <div class="modal-actions"><a class="button button-ghost" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-target="#page-content">Cancelar</a><button class="button button-primary" type="submit">Guardar turno</button></div>
+            <div class="modal-actions"><a class="button button-ghost" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-target="#page-content">Cancelar</a><button class="button button-primary" type="submit">Guardar turno</button></div>
           </form>
         {% endif %}
+    </dialog>
+  {% endif %}
+
+  {% if add_day is not None %}
+    <dialog id="branch-add-dialog" class="modal card" aria-labelledby="branch-add-title">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">{{ add_day_name }} {{ add_date|date:'d/m/Y' }}{% if add_branch %} · {{ add_branch.name }}{% endif %}</p>
+          <h2 id="branch-add-title">Agregar persona</h2>
+        </div>
+        <a class="icon-button" href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}" hx-target="#page-content" hx-swap="innerHTML" aria-label="Cerrar">×</a>
+      </div>
+      {% if add_candidates %}
+        <p class="muted branch-add-hint">Elige a quién ubicas ese día.{% if not add_branch %} Después podrás escoger la sucursal o el tipo de turno.{% endif %}</p>
+        <div class="branch-add-candidates">
+          {% for candidate in add_candidates %}
+            <a class="branch-add-candidate"
+              href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
+              hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
+              hx-target="#page-content" hx-swap="innerHTML">
+              <span class="avatar" aria-hidden="true">{{ candidate.name|slice:":1"|upper }}</span>
+              <span>{{ candidate.name }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state"><p>Todas las personas ya tienen turno, descanso o vacaciones ese día.</p></div>
+      {% endif %}
     </dialog>
   {% endif %}
 </section>

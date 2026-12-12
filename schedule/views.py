@@ -42,6 +42,7 @@ from .services import (
     person_display_name,
     remove_vacation_assignments,
     save_assignment,
+    short_person_name,
     week_assignments,
     week_historical_novelties,
     week_novelties,
@@ -105,10 +106,18 @@ def _week_label(week_start):
 
 
 def _schedule_context(
-    week_start, edit=None, form=None, message="", filter_key="all", branch_filter=""
+    week_start,
+    edit=None,
+    form=None,
+    message="",
+    filter_key="all",
+    branch_filter="",
+    view="person",
+    add=None,
 ):
     branch_filter = str(branch_filter or "").strip()
     branch_id = int(branch_filter) if branch_filter.isdigit() else None
+    view_mode = "branch" if str(view).strip() == "branch" else "person"
     people = attach_vacation_ranges(Person.objects.filter(is_active=True))
     branches = list(Branch.objects.all())
     branch_options = [branch for branch in branches if branch.is_active]
@@ -116,6 +125,10 @@ def _schedule_context(
     novelties = week_novelties(week_start)
     historical_novelties = week_historical_novelties(week_start)
     duplicate_names = name_counts(people)
+    display_names = {
+        person.pk: person_display_name(person, duplicate_names) for person in people
+    }
+    short_names = {person.pk: short_person_name(person.name) for person in people}
     today = timezone.localdate()
     days = [
         {
@@ -174,6 +187,113 @@ def _schedule_context(
                 for day in days
             ],
         })
+
+    branches_with_assignments = {
+        value["branch_id"]
+        for value in assignments.values()
+        if value["branch_id"] is not None
+    }
+    branch_columns = [
+        branch
+        for branch in branches
+        if branch.is_active or branch.pk in branches_with_assignments
+    ]
+    if branch_id is not None:
+        branch_columns = [branch for branch in branch_columns if branch.pk == branch_id]
+
+    branch_rows = []
+    add_day = add_branch = add_date = None
+    add_candidates = []
+    if view_mode == "branch":
+        people_by_id = {person.pk: person for person in people}
+        assignments_by_slot = {}
+        for (person_id, day_index), value in assignments.items():
+            if person_id not in people_by_id:
+                continue
+            assignments_by_slot.setdefault(
+                (day_index, value["branch_id"]), []
+            ).append((person_id, value))
+
+        for day in days:
+            cells = []
+            for branch in branch_columns:
+                entries = [
+                    {
+                        "person": people_by_id[person_id],
+                        "display_name": display_names[person_id],
+                        "short_name": short_names[person_id],
+                        "start_time": value["start_time"],
+                        "end_time": value["end_time"],
+                        "start_time_2": value["start_time_2"],
+                        "end_time_2": value["end_time_2"],
+                        "assignment_type": value["assignment_type"],
+                        "novelty": novelties.get((person_id, day["index"])),
+                    }
+                    for person_id, value in assignments_by_slot.get(
+                        (day["index"], branch.pk), []
+                    )
+                ]
+                entries.sort(
+                    key=lambda entry: (entry["person"].name.casefold(), entry["person"].pk)
+                )
+                cells.append({"branch": branch, "entries": entries})
+
+            rest_entries = []
+            for person_id, value in assignments_by_slot.get((day["index"], None), []):
+                rest_entries.append({
+                    "person": people_by_id[person_id],
+                    "display_name": display_names[person_id],
+                    "short_name": short_names[person_id],
+                    "kind": value["assignment_type"],
+                    "kind_label": {
+                        "incapacity": "Incapacidad",
+                        "absent": "No se presentó",
+                    }.get(value["assignment_type"], "Descanso"),
+                    "novelty": novelties.get((person_id, day["index"])),
+                })
+            for person in people:
+                if (
+                    is_on_vacation(person, day["date"])
+                    and (person.pk, day["index"]) not in assignments
+                ):
+                    rest_entries.append({
+                        "person": person,
+                        "display_name": display_names[person.pk],
+                        "short_name": short_names[person.pk],
+                        "kind": "vacation",
+                        "kind_label": "Vacaciones",
+                        "novelty": novelties.get((person.pk, day["index"])),
+                    })
+            rest_entries.sort(
+                key=lambda entry: (entry["person"].name.casefold(), entry["person"].pk)
+            )
+            branch_rows.append({
+                "index": day["index"],
+                "date": day["date"],
+                "label": day["label"],
+                "is_today": day["is_today"],
+                "cells": cells,
+                "rest_entries": rest_entries,
+            })
+
+    if add:
+        add_branch_id, add_day_value = add
+        if (
+            0 <= add_day_value <= 6
+            and (not add_branch_id or any(branch.pk == add_branch_id for branch in branches))
+        ):
+            add_day = add_day_value
+            add_branch = next(
+                (branch for branch in branches if branch.pk == add_branch_id), None
+            )
+            add_date = week_start + timedelta(days=add_day)
+            add_candidates = [
+                person
+                for person in people
+                if not is_on_vacation(person, add_date)
+                and (person.pk, add_day) not in assignments
+            ]
+
     all_weeks = {monday_of(value) for value in available_weeks()}
     all_weeks.update(week_start + timedelta(weeks=offset) for offset in range(-12, 27))
     all_weeks.add(monday_of(today))
@@ -202,6 +322,15 @@ def _schedule_context(
         ),
         "filter_key": filter_key,
         "branch_filter": branch_filter,
+        "view_mode": view_mode,
+        "branch_view": view_mode == "branch",
+        "branch_columns": branch_columns,
+        "branch_rows": branch_rows,
+        "add_day": add_day,
+        "add_day_name": DAYS[add_day] if add_day is not None else "",
+        "add_date": add_date,
+        "add_branch": add_branch,
+        "add_candidates": add_candidates,
         "edit": edit,
         "edit_person": next((person for person in people if edit and person.pk == edit[0]), None),
         "edit_day": edit[1] if edit else None,
@@ -245,9 +374,22 @@ def schedule(request, week_start):
                 raise ValueError
             edit = (person_id, day)
             current = week_assignments(week_start).get(edit)
+            preset_value = request.GET.get("preset_branch", "")
+            preset_branch = (
+                Branch.objects.filter(pk=int(preset_value), is_active=True).first()
+                if preset_value.isdigit()
+                else None
+            )
             initial = {
                 "status": "work",
-                "branch": Branch.objects.filter(is_active=True).order_by("name").values_list("pk", flat=True).first(),
+                "branch": (
+                    preset_branch.pk
+                    if preset_branch
+                    else Branch.objects.filter(is_active=True)
+                    .order_by("name")
+                    .values_list("pk", flat=True)
+                    .first()
+                ),
             }
             if current:
                 initial = {
@@ -260,14 +402,36 @@ def schedule(request, week_start):
                 }
             form = AssignmentForm(
                 initial=initial,
-                current_branch=current["branch_id"] if current else None,
+                current_branch=(
+                    current["branch_id"]
+                    if current
+                    else (preset_branch.pk if preset_branch else None)
+                ),
             )
         except (ValueError, Person.DoesNotExist):
             raise Http404("La asignación solicitada no existe.")
+    add = None
+    add_value = request.GET.get("add", "") if user_can_edit(request.user) else ""
+    if add_value:
+        try:
+            add_branch_id, add_day_value = map(int, add_value.split("-", 1))
+            if (
+                add_day_value not in range(7)
+                or add_branch_id < 0
+                or (
+                    add_branch_id
+                    and not Branch.objects.filter(pk=add_branch_id).exists()
+                )
+            ):
+                raise ValueError
+            add = (add_branch_id, add_day_value)
+        except ValueError:
+            raise Http404("La persona o el día solicitado no es válido.")
     context = _schedule_context(
-        week_start, edit=edit, form=form,
+        week_start, edit=edit, form=form, add=add,
         filter_key=request.GET.get("filter", "all"),
         branch_filter=request.GET.get("branch", ""),
+        view=request.GET.get("view", "person"),
     )
     return render_screen(request, "schedule/content.html", context)
 
@@ -557,6 +721,7 @@ def assignment_save(request, week_start, person_id, day):
                 _schedule_context(
                     week_start, message="Turno actualizado.",
                     branch_filter=request.POST.get("branch_filter", ""),
+                    view=request.POST.get("view", "person"),
                 ),
             )
     except ValueError as exc:
@@ -566,6 +731,7 @@ def assignment_save(request, week_start, person_id, day):
         _schedule_context(
             week_start, edit=(person_id, day), form=form,
             branch_filter=request.POST.get("branch_filter", ""),
+            view=request.POST.get("view", "person"),
         ),
     )
 
@@ -1004,9 +1170,10 @@ def _parse_export_dates(request):
 
 @app_login_required
 def schedule_export(request):
-    from schedule_export import build_schedule_workbook
+    from schedule_export import build_branch_schedule_workbook, build_schedule_workbook
 
     start_date, end_date = _parse_export_dates(request)
+    view_mode = request.GET.get("view", "person")
     people_list = attach_vacation_ranges(Person.objects.filter(is_active=True))
     duplicate_names = {}
     for person in people_list:
@@ -1016,7 +1183,7 @@ def schedule_export(request):
         (person.pk, person_display_name(person, duplicate_names))
         for person in people_list
     ]
-    branch_map = {branch.pk: (branch.name, branch.color) for branch in Branch.objects.all()}
+    assignments = assignments_between(start_date, end_date)
     vacations = {
         person.pk: [
             (period["start"].isoformat(), period["end"].isoformat())
@@ -1025,12 +1192,114 @@ def schedule_export(request):
         for person in people_list
         if person._vacation_ranges
     }
-    payload = build_schedule_workbook(
-        start_date, end_date, people_for_export,
-        assignments_between(start_date, end_date), branch_map, vacations,
-    )
+    if str(view_mode).strip() == "branch":
+        branch_filter_value = str(request.GET.get("branch", "")).strip()
+        branch_filter_id = (
+            int(branch_filter_value) if branch_filter_value.isdigit() else None
+        )
+        branch_ids_with_assignments = {
+            assignment[2] for assignment in assignments if assignment[2] is not None
+        }
+        branch_columns = [
+            branch
+            for branch in Branch.objects.all()
+            if branch.is_active or branch.pk in branch_ids_with_assignments
+        ]
+        if branch_filter_id is not None:
+            branch_columns = [
+                branch for branch in branch_columns if branch.pk == branch_filter_id
+            ]
+        payload = build_branch_schedule_workbook(
+            start_date,
+            end_date,
+            people_for_export,
+            assignments,
+            [
+                (branch.pk, branch.name, branch.color)
+                for branch in branch_columns
+            ],
+            vacations,
+        )
+        filename = (
+            f"grilla_turnos_sucursales_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+        )
+    else:
+        branch_map = {
+            branch.pk: (branch.name, branch.color)
+            for branch in Branch.objects.all()
+        }
+        payload = build_schedule_workbook(
+            start_date, end_date, people_for_export,
+            assignments, branch_map, vacations,
+        )
+        filename = f"grilla_turnos_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+    return workbook_response(payload, filename)
+
+
+@app_login_required
+def novelties_export(request):
+    from schedule_export import build_novelties_workbook
+
+    start_date, end_date = _parse_export_dates(request)
+    people = list(Person.objects.all())
+    duplicate_names = name_counts(people)
+    display_names = {
+        person.pk: person_display_name(person, duplicate_names) for person in people
+    }
+    assignments = assignments_between(start_date, end_date)
+    assignment_map = {
+        (assignment[0], assignment[1]): assignment for assignment in assignments
+    }
+    branch_names = {branch.pk: branch.name for branch in Branch.objects.all()}
+    kind_labels = dict(AssignmentNovelty.KIND_CHOICES)
+    novelties = AssignmentNovelty.objects.filter(
+        archived_at__isnull=True,
+        week_start__gte=start_date - timedelta(days=6),
+        week_start__lte=end_date,
+    ).order_by("week_start", "day", "person_id")
+    rows = []
+    for novelty in novelties:
+        assigned_date = novelty.week_start + timedelta(days=novelty.day)
+        if not start_date <= assigned_date <= end_date:
+            continue
+        assignment = assignment_map.get((assigned_date, novelty.person_id))
+        branch_name = ""
+        schedule = ""
+        if assignment is not None:
+            branch_id = assignment[2]
+            if branch_id is not None:
+                branch_name = branch_names.get(branch_id, "Sucursal eliminada")
+            start_time = assignment[3]
+            end_time = assignment[4]
+            start_time_2 = assignment[9] if len(assignment) > 9 else None
+            end_time_2 = assignment[10] if len(assignment) > 10 else None
+            if start_time and end_time:
+                schedule = f"{start_time}–{end_time}"
+                if start_time_2 and end_time_2:
+                    schedule += f" / {start_time_2}–{end_time_2}"
+        rows.append({
+            "date": assigned_date,
+            "name": display_names.get(
+                novelty.person_id, f"Persona {novelty.person_id}"
+            ),
+            "day": f"{DAYS[assigned_date.weekday()]} {assigned_date:%d/%m/%Y}",
+            "kind": kind_labels.get(novelty.kind, novelty.kind),
+            "branch": branch_name,
+            "schedule": schedule,
+            "actual_start_time": (
+                novelty.actual_start_time.strftime("%H:%M")
+                if novelty.actual_start_time else ""
+            ),
+            "actual_start_time_2": (
+                novelty.actual_start_time_2.strftime("%H:%M")
+                if novelty.actual_start_time_2 else ""
+            ),
+            "observation": novelty.observation,
+        })
+    rows.sort(key=lambda row: (row["date"], row["name"].casefold()))
+    payload = build_novelties_workbook(start_date, end_date, rows)
     return workbook_response(
-        payload, f"grilla_turnos_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
+        payload, f"novedades_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
     )
 
 
