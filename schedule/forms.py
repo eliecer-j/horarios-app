@@ -4,6 +4,7 @@ from django import forms
 from django.db.models import Q
 
 from .models import AssignmentNovelty, Branch, Person
+from .services import split_person_name
 
 
 BRANCH_PALETTE = (
@@ -37,7 +38,8 @@ def normalize_time(value):
 
 
 class PersonForm(forms.Form):
-    name = forms.CharField(max_length=200, label="Nombre completo")
+    surnames = forms.CharField(max_length=120, label="Apellidos")
+    given_names = forms.CharField(max_length=120, label="Nombres")
     dni = forms.CharField(max_length=100, required=False, label="DNI (opcional)")
     vacation_start = forms.DateField(
         required=False,
@@ -54,8 +56,13 @@ class PersonForm(forms.Form):
         self.person = person
         initial = kwargs.setdefault("initial", {})
         if person:
+            surnames = person.surnames
+            given_names = person.given_names
+            if surnames is None and given_names is None:
+                surnames, given_names = split_person_name(person.name)
             initial.update({
-                "name": person.name,
+                "surnames": surnames or "",
+                "given_names": given_names or "",
                 "dni": person.dni or "",
                 "vacation_start": person.vacation_start,
                 "vacation_end": person.vacation_end,
@@ -67,8 +74,11 @@ class PersonForm(forms.Form):
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-control"
 
-    def clean_name(self):
-        return " ".join(self.cleaned_data["name"].split())
+    def clean_surnames(self):
+        return " ".join(self.cleaned_data.get("surnames", "").split())
+
+    def clean_given_names(self):
+        return " ".join(self.cleaned_data.get("given_names", "").split())
 
     def clean_dni(self):
         return " ".join(self.cleaned_data.get("dni", "").split()) or None
@@ -82,13 +92,21 @@ class PersonForm(forms.Form):
         if start and end and start > end:
             self.add_error("vacation_end", "La fecha final debe ser igual o posterior a la inicial.")
 
-        name = cleaned.get("name")
+        name = " ".join(
+            filter(None, (cleaned.get("surnames"), cleaned.get("given_names")))
+        )
+        if len(name) > 200:
+            self.add_error(
+                "given_names",
+                "Entre apellidos y nombres no puede superar los 200 caracteres.",
+            )
+        cleaned["full_name"] = name
         dni = cleaned.get("dni")
         people = Person.objects.all()
         if self.person:
             people = people.exclude(pk=self.person.pk)
         if name and not dni and people.filter(name__iexact=name).exists():
-            self.add_error("name", "Ya existe una persona con ese nombre. Agrega su DNI para diferenciarla.")
+            self.add_error("surnames", "Ya existe una persona con ese nombre. Agrega su DNI para diferenciarla.")
         if dni and people.filter(dni__iexact=dni).exists():
             self.add_error("dni", "Ya existe una persona con ese DNI.")
         return cleaned

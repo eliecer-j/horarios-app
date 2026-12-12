@@ -140,10 +140,49 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertContains(response, "08:00–16:00")
         self.assertContains(response, "12:00–20:00")
 
+    def test_person_form_stores_surnames_and_given_names(self):
+        response = self.client.post(
+            reverse("people"),
+            {
+                "surnames": "ARZUZA BAÑOS",
+                "given_names": "NURIS ESTHER",
+                "dni": "9001",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        person = Person.objects.get(dni="9001")
+        self.assertEqual(person.surnames, "ARZUZA BAÑOS")
+        self.assertEqual(person.given_names, "NURIS ESTHER")
+        self.assertEqual(person.name, "ARZUZA BAÑOS NURIS ESTHER")
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), person.pk, self.branch.pk],
+            )
+        branch_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch"},
+        )
+        self.assertContains(branch_response, "Nuris Esther")
+
+    def test_editing_legacy_person_prefills_split_names(self):
+        response = self.client.get(
+            reverse("people"), {"edit": self.person.pk}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"].initial["surnames"], "Ana")
+        self.assertEqual(response.context["form"].initial["given_names"], "Torres")
+
     def test_short_person_name_uses_given_names(self):
         self.assertEqual(short_person_name("ARZUZA BAÑOS NURIS ESTHER"), "NURIS ESTHER")
         self.assertEqual(short_person_name("MALDONADO ELIECER"), "ELIECER")
         self.assertEqual(short_person_name("ARZUZA BAÑOS NURIS"), "NURIS")
+        self.assertEqual(
+            short_person_name("JIMENEZ PEREZ YANIRIS DEL CARMEN"),
+            "YANIRIS DEL CARMEN",
+        )
         self.assertEqual(short_person_name(""), "")
 
     def test_branch_view_shows_rests_in_unassigned_column(self):
@@ -313,7 +352,8 @@ class LegacyDatabaseViewsTests(TestCase):
             reverse("people"),
             {
                 "person_id": self.person.pk,
-                "name": self.person.name,
+                "surnames": "Torres",
+                "given_names": "Ana",
                 "dni": "",
                 "vacation_start": second_start.isoformat(),
                 "vacation_end": second_end.isoformat(),

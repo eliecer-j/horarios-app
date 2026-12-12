@@ -7,6 +7,8 @@ from django.utils import timezone
 
 class Person(models.Model):
     name = models.CharField(max_length=200)
+    surnames = models.CharField(max_length=120, null=True, blank=True)
+    given_names = models.CharField(max_length=120, null=True, blank=True)
     dni = models.CharField(max_length=100, null=True, blank=True)
     vacation_start = models.DateField(null=True, blank=True)
     vacation_end = models.DateField(null=True, blank=True)

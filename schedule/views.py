@@ -42,7 +42,7 @@ from .services import (
     person_display_name,
     remove_vacation_assignments,
     save_assignment,
-    short_person_name,
+    person_short_name,
     week_assignments,
     week_historical_novelties,
     week_novelties,
@@ -128,7 +128,7 @@ def _schedule_context(
     display_names = {
         person.pk: person_display_name(person, duplicate_names) for person in people
     }
-    short_names = {person.pk: short_person_name(person.name) for person in people}
+    short_names = {person.pk: person_short_name(person) for person in people}
     today = timezone.localdate()
     days = [
         {
@@ -789,7 +789,9 @@ def people(request):
                         start_date=person.vacation_start,
                         end_date=person.vacation_end,
                     )
-                person.name = cleaned["name"]
+                person.surnames = cleaned["surnames"]
+                person.given_names = cleaned["given_names"]
+                person.name = cleaned["full_name"]
                 person.dni = cleaned["dni"]
                 person.vacation_start = cleaned["vacation_start"]
                 person.vacation_end = cleaned["vacation_end"]

@@ -239,6 +239,10 @@ button, input, select { font: inherit; }
 .branch-schedule-table .branch-heading,
 .branch-schedule-table .branch-cell { border-left: 1px solid hsl(var(--muted) / .3); }
 .branch-schedule-table .branch-heading { border-left-color: hsl(var(--border)); }
+.branch-schedule-table tbody tr:not(:last-child) th,
+.branch-schedule-table tbody tr:not(:last-child) td { border-bottom: 2px solid hsl(var(--muted) / .45); }
+.branch-schedule-table tbody tr:nth-child(even) td,
+.branch-schedule-table tbody tr:nth-child(even) th { background-color: hsl(var(--muted) / .035); }
 .branch-heading-rotated {
   position: absolute;
   left: 50%;

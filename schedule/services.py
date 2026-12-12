@@ -286,21 +286,34 @@ def person_display_name(person, duplicate_names=None):
     return person.name
 
 
-def short_person_name(name):
-    """Versión compacta para la grilla por sucursal.
+def split_person_name(name):
+    """Separa un nombre guardado como apellidos y nombres.
 
-    Los nombres se guardan como apellidos y nombres. Se descartan los dos
-    primeros tokens (apellidos) y se muestran los dos primeros nombres. Si
-    solo hay dos tokens, se asume un apellido y un nombre.
+    Con 3 o más tokens se asumen dos apellidos al inicio; con 2, un apellido
+    y un nombre. Es una heurística para registros antiguos.
     """
     parts = str(name or "").split()
-    if not parts:
-        return ""
     if len(parts) >= 3:
-        given_names = parts[2:]
-    else:
-        given_names = parts[1:] or parts[:1]
-    return " ".join(given_names[:2])
+        return " ".join(parts[:2]), " ".join(parts[2:])
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    if len(parts) == 1:
+        return "", parts[0]
+    return "", ""
+
+
+def short_person_name(name):
+    """Nombres completos a partir del nombre combinado (sin apellidos)."""
+    surnames, given_names = split_person_name(name)
+    return given_names or surnames
+
+
+def person_short_name(person):
+    """Nombre para la grilla: el contenido exacto del campo Nombres."""
+    given_names = (getattr(person, "given_names", "") or "").strip()
+    if given_names:
+        return given_names
+    return short_person_name(person.name)
 
 
 def name_counts(people):
