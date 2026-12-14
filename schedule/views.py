@@ -7,7 +7,7 @@ from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import Http404, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -1272,10 +1272,17 @@ def schedule_export(request):
             branch_columns = [
                 branch for branch in branch_columns if branch.pk == branch_filter_id
             ]
+        branch_people_for_export = [
+            (
+                person.pk,
+                " ".join((person.given_names or "").split()[:2]) or person.name,
+            )
+            for person in people_list
+        ]
         payload = build_branch_schedule_workbook(
             start_date,
             end_date,
-            people_for_export,
+            branch_people_for_export,
             assignments,
             [
                 (branch.pk, branch.name, branch.color)
@@ -1297,6 +1304,66 @@ def schedule_export(request):
         )
         filename = f"grilla_turnos_{start_date:%Y%m%d}_{end_date:%Y%m%d}.xlsx"
     return workbook_response(payload, filename)
+
+
+@app_login_required
+def schedule_pdf(request):
+    from schedule_pdf import build_branch_schedule_pdf
+
+    start_date, end_date = _parse_export_dates(request)
+    people_list = attach_vacation_ranges(
+        Person.objects.filter(is_active=True, no_continua=False)
+    )
+    branch_filter_value = str(request.GET.get("branch", "")).strip()
+    branch_filter_id = (
+        int(branch_filter_value) if branch_filter_value.isdigit() else None
+    )
+    assignments = assignments_between(start_date, end_date)
+    branch_ids_with_assignments = {
+        assignment[2] for assignment in assignments if assignment[2] is not None
+    }
+    branch_columns = [
+        branch
+        for branch in Branch.objects.all()
+        if branch.is_active or branch.pk in branch_ids_with_assignments
+    ]
+    if branch_filter_id is not None:
+        branch_columns = [
+            branch for branch in branch_columns if branch.pk == branch_filter_id
+        ]
+    people_for_pdf = [
+        (
+            person.pk,
+            " ".join((person.given_names or "").split()[:2]) or person.name,
+        )
+        for person in people_list
+    ]
+    vacations = {
+        person.pk: [
+            (period["start"].isoformat(), period["end"].isoformat())
+            for period in person._vacation_ranges
+        ]
+        for person in people_list
+        if person._vacation_ranges
+    }
+    payload = build_branch_schedule_pdf(
+        start_date,
+        end_date,
+        people_for_pdf,
+        assignments,
+        [
+            (branch.pk, branch.name, branch.color)
+            for branch in branch_columns
+        ],
+        vacations,
+        branch_filter=branch_filter_id,
+    )
+    response = HttpResponse(payload, content_type="application/pdf")
+    response["Content-Disposition"] = (
+        f'attachment; filename="grilla_turnos_sucursales_'
+        f'{start_date:%Y%m%d}_{end_date:%Y%m%d}.pdf"'
+    )
+    return response
 
 
 @app_login_required

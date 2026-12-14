@@ -12,7 +12,8 @@ def build_branch_schedule_workbook(
     """Exporta la grilla por sucursal: filas = días, columnas = sucursales."""
     try:
         from openpyxl import Workbook
-        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.styles import Alignment, Border, Font, Side
+        from openpyxl.worksheet.page import PageMargins
     except ImportError as exc:
         raise RuntimeError("Para descargar el Excel instala openpyxl: pip install openpyxl") from exc
 
@@ -63,18 +64,18 @@ def build_branch_schedule_workbook(
         return value
 
     def branch_cell_value(entries):
-        lines = []
+        blocks = []
         for pid, start_time, end_time, _type, start_time_2, end_time_2 in sorted(
             entries, key=lambda item: (people_by_id[item[0]].casefold(), item[0])
         ):
-            lines.append(
+            blocks.append(
                 f"{people_by_id[pid]} · "
                 f"{time_range(start_time, end_time, start_time_2, end_time_2)}"
             )
-        return "\n".join(lines)
+        return "\n\n".join(blocks)
 
     def rest_cell_value(entries, day):
-        lines = []
+        blocks = []
         for pid, _start, _end, assignment_type, _start_2, _end_2 in sorted(
             entries, key=lambda item: (people_by_id[item[0]].casefold(), item[0])
         ):
@@ -82,12 +83,12 @@ def build_branch_schedule_workbook(
                 "incapacity": "Incapacidad",
                 "absent": "No se presentó",
             }.get(assignment_type, "Descanso")
-            lines.append(f"{people_by_id[pid]} · {label}")
+            blocks.append(f"{people_by_id[pid]} · {label}")
         for pid, display_name in people:
             if on_vacation(pid, day) and (day, pid) not in assigned_days:
-                lines.append(f"{display_name} · Vacaciones")
-        lines.sort(key=str.casefold)
-        return "\n".join(lines)
+                blocks.append(f"{display_name} · Vacaciones")
+        blocks.sort(key=str.casefold)
+        return "\n\n".join(blocks)
 
     workbook = Workbook()
     sheet = workbook.active
@@ -96,9 +97,14 @@ def build_branch_schedule_workbook(
     sheet.freeze_panes = "B3"
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_LEGAL
     sheet.page_setup.fitToWidth = 1
-    sheet.page_setup.fitToHeight = 0
+    sheet.page_setup.fitToHeight = 1 if len(days) <= 7 else 0
     sheet.print_title_rows = "1:2"
+    sheet.page_margins = PageMargins(
+        left=0.25, right=0.25, top=0.35, bottom=0.35, header=0.2, footer=0.2
+    )
+    sheet.print_options.horizontalCentered = True
 
     last_column = len(branches) + 2
     sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=last_column)
@@ -107,44 +113,41 @@ def build_branch_schedule_workbook(
         column=1,
         value=f"Turnos por sucursal · {start_date:%d/%m/%Y} al {end_date:%d/%m/%Y}",
     )
-    title.fill = PatternFill("solid", fgColor="123B37")
-    title.font = Font(name="Roboto", size=14, bold=True, color="FFFFFF")
+    title.font = Font(name="Roboto", size=14, bold=True, color="000000")
     title.alignment = Alignment(vertical="center")
     sheet.row_dimensions[1].height = 28
 
-    header_font = Font(name="Roboto", bold=True, color="FFFFFF")
+    header_font = Font(name="Roboto", size=11, bold=True, color="000000")
     header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     day_cell = sheet.cell(row=2, column=1, value="Día")
-    day_cell.fill = PatternFill("solid", fgColor="0F766E")
     day_cell.font = header_font
     day_cell.alignment = header_alignment
-    for column, (_branch_id, branch_name, branch_color) in enumerate(branches, start=2):
+    for column, (_branch_id, branch_name, _branch_color) in enumerate(branches, start=2):
         cell = sheet.cell(row=2, column=column, value=branch_name)
-        color = str(branch_color).lstrip("#")
-        if len(color) == 6:
-            cell.fill = PatternFill("solid", fgColor=color.upper())
-            red, green, blue = (int(color[index:index + 2], 16) for index in (0, 2, 4))
-            luminance = 0.299 * red + 0.587 * green + 0.114 * blue
-            cell.font = Font(name="Roboto", bold=True, color="172522" if luminance > 155 else "FFFFFF")
-        else:
-            cell.fill = PatternFill("solid", fgColor="0F766E")
-            cell.font = header_font
+        cell.font = header_font
         cell.alignment = header_alignment
     rest_header = sheet.cell(row=2, column=last_column, value="Sin sucursal")
-    rest_header.fill = PatternFill("solid", fgColor="5B6469")
     rest_header.font = header_font
     rest_header.alignment = header_alignment
-    sheet.row_dimensions[2].height = 34
+    sheet.row_dimensions[2].height = 36
 
     grid_border = Border(
-        right=Side(style="hair", color="CFD8D6"),
-        bottom=Side(style="hair", color="CFD8D6"),
+        right=Side(style="hair", color="808080"),
+        bottom=Side(style="hair", color="808080"),
     )
-    regular_font = Font(name="Roboto", size=10, color="172522")
+    regular_font = Font(name="Roboto", size=11, color="000000")
     centered_wrap = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    day_font = Font(name="Roboto", size=10, bold=True, color="172522")
-    day_fill = PatternFill("solid", fgColor="F4F7F6")
-    rest_fill = PatternFill("solid", fgColor="E9ECEF")
+    day_font = Font(name="Roboto", size=11, bold=True, color="000000")
+    day_width, branch_width, rest_width = 15, 18, 20
+
+    def wrapped_line_count(value, width):
+        if not value:
+            return 0
+        chars_per_line = max(1, int(width) - 1)
+        total = 0
+        for line in str(value).split("\n"):
+            total += max(1, (len(line) + chars_per_line - 1) // chars_per_line)
+        return total
 
     for row_index, day in enumerate(days, start=3):
         day_cell = sheet.cell(
@@ -153,44 +156,39 @@ def build_branch_schedule_workbook(
             value=f"{DAYS[day.weekday()]}\n{day:%d/%m/%Y}",
         )
         day_cell.font = day_font
-        day_cell.fill = day_fill
         day_cell.alignment = centered_wrap
         day_cell.border = grid_border
 
         max_lines = 1
-        for column, (branch_id, _branch_name, branch_color) in enumerate(branches, start=2):
+        for column, (branch_id, _branch_name, _branch_color) in enumerate(branches, start=2):
             cell = sheet.cell(row=row_index, column=column)
-            entries = by_slot.get((day, branch_id), [])
-            cell.value = branch_cell_value(entries)
+            value = branch_cell_value(by_slot.get((day, branch_id), []))
+            cell.value = value
             cell.alignment = centered_wrap
             cell.border = grid_border
             cell.font = regular_font
-            if entries:
-                color = str(branch_color).lstrip("#")
-                if len(color) == 6:
-                    cell.fill = PatternFill("solid", fgColor=color.upper())
-                    red, green, blue = (int(color[index:index + 2], 16) for index in (0, 2, 4))
-                    luminance = 0.299 * red + 0.587 * green + 0.114 * blue
-                    cell.font = Font(name="Roboto", size=9, color="172522" if luminance > 155 else "FFFFFF")
-                max_lines = max(max_lines, len(entries))
+            max_lines = max(max_lines, wrapped_line_count(value, branch_width))
 
-        rest_cell = sheet.cell(
-            row=row_index,
-            column=last_column,
-            value=rest_cell_value(by_slot.get((day, None), []), day),
-        )
+        rest_value = rest_cell_value(by_slot.get((day, None), []), day)
+        rest_cell = sheet.cell(row=row_index, column=last_column, value=rest_value)
         rest_cell.font = regular_font
-        rest_cell.fill = rest_fill
         rest_cell.alignment = centered_wrap
         rest_cell.border = grid_border
-        if rest_cell.value:
-            max_lines = max(max_lines, len(str(rest_cell.value).splitlines()))
-        sheet.row_dimensions[row_index].height = min(120, max(24, 15 * max_lines))
+        max_lines = max(max_lines, wrapped_line_count(rest_value, rest_width))
+        sheet.row_dimensions[row_index].height = min(
+            400, max(28, 18 * max_lines + 6)
+        )
 
-    sheet.column_dimensions["A"].width = 16
+    sheet.column_dimensions["A"].width = day_width
     for column in range(2, last_column):
-        sheet.column_dimensions[sheet.cell(row=2, column=column).column_letter].width = 26
-    sheet.column_dimensions[sheet.cell(row=2, column=last_column).column_letter].width = 24
+        sheet.column_dimensions[sheet.cell(row=2, column=column).column_letter].width = branch_width
+    sheet.column_dimensions[sheet.cell(row=2, column=last_column).column_letter].width = rest_width
+
+    sheet.print_area = (
+        f"A1:{sheet.cell(row=max(2, len(days) + 2), column=last_column).coordinate}"
+    )
+    sheet.oddFooter.left.text = f"{start_date:%d/%m/%Y} - {end_date:%d/%m/%Y}"
+    sheet.oddFooter.right.text = "Página &P de &N"
 
     output = BytesIO()
     workbook.save(output)

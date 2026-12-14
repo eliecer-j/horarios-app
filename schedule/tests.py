@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
 
@@ -2156,11 +2157,19 @@ class LegacyDatabaseViewsTests(TestCase):
         )
 
     def test_schedule_export_branch_view_uses_days_as_rows(self):
+        other_person = Person.objects.create(
+            name="RUIZ BETO ALONSO", surnames="RUIZ", given_names="BETO ALONSO"
+        )
         with connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
                 "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
                 [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '09:00', '17:00', 'work')",
+                [self.week_start.isoformat(), other_person.pk, self.branch.pk],
             )
 
         response = self.client.get(
@@ -2172,13 +2181,124 @@ class LegacyDatabaseViewsTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        sheet = load_workbook(BytesIO(response.content), read_only=True).active
+        sheet = load_workbook(BytesIO(response.content)).active
         self.assertEqual(sheet["A2"].value, "Día")
         self.assertEqual(sheet["B2"].value, "Centro")
         self.assertEqual(sheet["C2"].value, "Sin sucursal")
         self.assertTrue(sheet["A3"].value.startswith("Lun"))
-        self.assertIn("Ana Torres", sheet["B3"].value)
-        self.assertIn("08:00–16:00", sheet["B3"].value)
+        self.assertEqual(
+            sheet["B3"].value,
+            "Ana Torres · 08:00–16:00\n\nBETO ALONSO · 09:00–17:00",
+        )
+        self.assertGreaterEqual(sheet.row_dimensions[3].height, 54)
+        for coordinate in ("A1", "B2", "C2", "B3", "C3"):
+            self.assertIsNone(sheet[coordinate].fill.patternType)
+        self.assertEqual(sheet.page_setup.orientation, "landscape")
+        self.assertEqual(int(sheet.page_setup.paperSize), int(sheet.PAPERSIZE_LEGAL))
+        self.assertEqual(sheet.page_setup.fitToWidth, 1)
+        self.assertEqual(sheet.page_setup.fitToHeight, 1)
+        self.assertEqual(sheet["B2"].alignment.text_rotation, 0)
+        self.assertTrue(sheet.print_options.horizontalCentered)
+
+        long_response = self.client.get(
+            reverse("schedule_export"),
+            {
+                "start": self.week_start.isoformat(),
+                "end": (self.week_start + timedelta(days=8)).isoformat(),
+                "view": "branch",
+            },
+        )
+        long_sheet = load_workbook(BytesIO(long_response.content)).active
+        self.assertEqual(long_sheet.page_setup.fitToHeight, 0)
+
+    def test_schedule_pdf_downloads_branch_grid(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule_pdf"),
+            {
+                "start": self.week_start.isoformat(),
+                "end": self.week_start.isoformat(),
+                "branch": self.branch.pk,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        self.assertIn(
+            'filename="grilla_turnos_sucursales_', response["Content-Disposition"]
+        )
+
+        branch_view = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch"},
+        )
+        self.assertContains(branch_view, "Descargar PDF")
+        person_view = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        self.assertNotContains(person_view, "Descargar PDF")
+
+    def test_branch_export_grows_row_for_wrapped_content(self):
+        long_person = Person.objects.create(
+            name="RUIZ ALEJANDRA MARIA",
+            surnames="RUIZ",
+            given_names="ALEJANDRA MARIA",
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '12:30', '20:30', 'work')",
+                [self.week_start.isoformat(), long_person.pk, self.branch.pk],
+            )
+
+        response = self.client.get(
+            reverse("schedule_export"),
+            {
+                "start": self.week_start.isoformat(),
+                "end": self.week_start.isoformat(),
+                "view": "branch",
+            },
+        )
+        sheet = load_workbook(BytesIO(response.content)).active
+        self.assertIn("ALEJANDRA MARIA", sheet["B3"].value)
+        self.assertGreater(sheet.row_dimensions[3].height, 28)
+
+    def test_schedule_pdf_limits_heavy_week_to_two_pages(self):
+        people = [
+            Person.objects.create(name=f"PERSONA {index}", given_names=f"PERSONA {index}")
+            for index in range(1, 7)
+        ]
+        with connection.cursor() as cursor:
+            for person in people:
+                for day in range(7):
+                    cursor.execute(
+                        "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                        "VALUES (%s, %s, %s, %s, '08:00', '16:00', 'work')",
+                        [
+                            self.week_start.isoformat(),
+                            person.pk,
+                            day,
+                            self.branch.pk,
+                        ],
+                    )
+
+        response = self.client.get(
+            reverse("schedule_pdf"),
+            {
+                "start": self.week_start.isoformat(),
+                "end": (self.week_start + timedelta(days=6)).isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        pages = re.findall(rb"/Type\s*/Page\b", response.content)
+        self.assertGreaterEqual(len(pages), 1)
+        self.assertLessEqual(len(pages), 2)
 
     def test_novelties_export_lists_active_novelties_in_range(self):
         with connection.cursor() as cursor:

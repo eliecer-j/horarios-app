@@ -13,6 +13,9 @@
         {% else %}
           href="{% url 'schedule_export' %}?start={{ week_start|date:'Y-m-d' }}&amp;end={{ week_end|date:'Y-m-d' }}&amp;view={{ view_mode }}&amp;branch={{ branch_filter|urlencode }}"
         {% endif %}>{% if novelties_mode %}Descargar novedades{% else %}Descargar grilla{% endif %}</a>
+      {% if branch_view and not novelties_mode %}
+        <a class="button button-secondary small-button" href="{% url 'schedule_pdf' %}?start={{ week_start|date:'Y-m-d' }}&amp;end={{ week_end|date:'Y-m-d' }}&amp;branch={{ branch_filter|urlencode }}">Descargar PDF</a>
+      {% endif %}
       {% if not novelties_mode %}
       <!--
         <form method="post" action="{% url 'schedule_clear' week_start|date:'Y-m-d' %}" hx-post="{% url 'schedule_clear' week_start|date:'Y-m-d' %}" hx-target="#page-content" hx-swap="innerHTML" hx-confirm="¿Quitar todos los turnos de esta semana?">
