@@ -148,6 +148,8 @@ def save_assignment(week_start, person_id, day, form):
     person = Person.objects.get(pk=person_id)
     if not person.is_active:
         raise ValueError("No se pueden asignar turnos a una persona deshabilitada.")
+    if getattr(person, "no_continua", False):
+        raise ValueError("No se pueden asignar turnos a una persona que no continúa.")
     if is_on_vacation(person, assigned_date):
         raise ValueError("No se pueden asignar turnos durante las vacaciones.")
 

@@ -1,6 +1,6 @@
 <section class="page-stack">
   <header class="page-header">
-    <div><p class="eyebrow">Equipo</p><h1>Personas</h1><p class="muted">{{ active_people }} activas · {{ inactive_people }} deshabilitadas · DNI opcional · Vacaciones</p></div>
+    <div><p class="eyebrow">Equipo</p><h1>Personas</h1><p class="muted">{{ active_people }} activas · {{ inactive_people }} deshabilitadas · {{ stopped_people }} no continúan · DNI opcional · Vacaciones</p></div>
     {% if can_edit %}<a class="button button-primary" href="{% url 'people' %}?new=1" hx-get="{% url 'people' %}?new=1" hx-target="#page-content">＋ Nueva persona</a>{% endif %}
   </header>
   {% if message %}<div class="notice-toast fixed top-5 left-0 right-0 z-[70] mx-auto flex w-[min(22rem,calc(100vw-2.5rem))] items-start gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm shadow-xl ring-1 ring-black/5 dark:border-emerald-800 dark:bg-emerald-950" role="status" aria-live="polite"><svg class="mt-0.5 h-5 w-5 flex-none text-emerald-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg><span class="flex-1 text-emerald-900 dark:text-emerald-100">{{ message }}</span><button type="button" class="notice-toast-close -m-1.5 flex-none rounded-lg p-1.5 text-emerald-500 transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900" aria-label="Cerrar mensaje" onclick="dismissToast(this.closest('.notice-toast'))"><svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg></button></div>{% endif %}
@@ -35,7 +35,7 @@
     {% for person in people %}
       <article class="person-row{% if not person.is_active %} person-row-inactive{% endif %}">
         <span class="avatar avatar-large" aria-hidden="true">{{ person.name|slice:":1"|upper }}</span>
-        <div class="row-main"><h2>{{ person.display_name }}{% if not person.is_active %} <span class="status-pill status-pill-muted">Deshabilitada</span>{% endif %}</h2><p class="muted">DNI: {{ person.dni|default:"no registrado" }} · {{ week_label }}: {{ person.week_work }} turnos, {{ person.week_rest }} descansos</p>
+        <div class="row-main"><h2>{{ person.display_name }}{% if person.no_continua %} <span class="status-pill status-pill-stopped">No continúa</span>{% endif %}{% if not person.is_active %} <span class="status-pill status-pill-muted">Deshabilitada</span>{% endif %}</h2><p class="muted">DNI: {{ person.dni|default:"no registrado" }} · {{ week_label }}: {{ person.week_work }} turnos, {{ person.week_rest }} descansos</p>
           {% if not hide_vacations %}
           {% for vacation in person.vacation_periods_display %}
             <div class="vacation-detail-row">
@@ -55,6 +55,11 @@
         {% if can_edit %}
         <div class="row-actions">
           <a class="button button-secondary small-button" href="{% url 'people' %}?edit={{ person.pk }}" hx-get="{% url 'people' %}?edit={{ person.pk }}" hx-target="#page-content">Editar</a>
+          {% if person.no_continua %}
+            <form method="post" action="{% url 'person_toggle_continues' person.pk %}" hx-post="{% url 'person_toggle_continues' person.pk %}" hx-target="#page-content" hx-swap="innerHTML">{% csrf_token %}<button class="button button-secondary small-button" type="submit">Sí continúa</button></form>
+          {% else %}
+            <form method="post" action="{% url 'person_toggle_continues' person.pk %}" hx-post="{% url 'person_toggle_continues' person.pk %}" hx-target="#page-content" hx-swap="innerHTML" hx-confirm="¿Marcar a {{ person.display_name }} como que no continúa? No aparecerá en las grillas, pero seguirá en el análisis.">{% csrf_token %}<button class="button button-ghost small-button" type="submit">No continúa</button></form>
+          {% endif %}
           {% if person.is_active %}
             <form method="post" action="{% url 'person_toggle_active' person.pk %}" hx-post="{% url 'person_toggle_active' person.pk %}" hx-target="#page-content" hx-swap="innerHTML" hx-confirm="¿Deshabilitar a {{ person.display_name }}? No aparecerá en las grillas ni en el análisis, pero su información se conserva.">{% csrf_token %}<button class="button button-ghost small-button" type="submit">Deshabilitar</button></form>
           {% else %}

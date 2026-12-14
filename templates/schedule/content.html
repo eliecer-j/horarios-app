@@ -282,12 +282,13 @@
         <p class="muted branch-add-hint">Elige a quién ubicas ese día.{% if not add_branch %} Después podrás escoger la sucursal o el tipo de turno.{% endif %}</p>
         <div class="branch-add-candidates">
           {% for candidate in add_candidates %}
-            <a class="branch-add-candidate"
-              href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
-              hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
+            <a class="branch-add-candidate{% if candidate.needs_rest %} branch-add-candidate-warning{% endif %}"
+              href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.person.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
+              hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.person.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
               hx-target="#page-content" hx-swap="innerHTML">
-              <span class="avatar" aria-hidden="true">{{ candidate.name|slice:":1"|upper }}</span>
-              <span>{{ candidate.name }}</span>
+              <span class="avatar" aria-hidden="true">{{ candidate.person.name|slice:":1"|upper }}</span>
+              <span>{{ candidate.person.name }}</span>
+              {% if candidate.needs_rest %}<span class="branch-add-badge">Debe descansar</span>{% endif %}
             </a>
           {% endfor %}
         </div>

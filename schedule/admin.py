@@ -10,8 +10,8 @@ admin.site.index_title = "Administración"
 
 @admin.register(Person)
 class PersonAdmin(admin.ModelAdmin):
-    list_display = ("name", "surnames", "given_names", "dni", "is_active", "vacation_start", "vacation_end")
-    list_filter = ("is_active",)
+    list_display = ("name", "surnames", "given_names", "dni", "is_active", "no_continua", "vacation_start", "vacation_end")
+    list_filter = ("is_active", "no_continua")
     search_fields = ("name", "surnames", "given_names", "dni")
     ordering = ("name", "id")
 

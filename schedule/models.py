@@ -13,6 +13,7 @@ class Person(models.Model):
     vacation_start = models.DateField(null=True, blank=True)
     vacation_end = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    no_continua = models.BooleanField(default=False)
 
     class Meta:
         managed = False

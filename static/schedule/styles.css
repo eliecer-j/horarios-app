@@ -281,6 +281,10 @@ button, input, select { font: inherit; }
 .branch-add-candidate { display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 5px; border: 1px solid hsl(var(--border)); border-radius: 999px; background: hsl(var(--card)); color: hsl(var(--foreground)); font-size: 12px; text-decoration: none; }
 .branch-add-candidate:hover { border-color: hsl(var(--primary) / .5); background: hsl(var(--primary) / .07); }
 .branch-add-candidate .avatar { width: 24px; height: 24px; margin-right: 0; font-size: 11px; }
+.branch-add-candidate-warning { border-color: #E59A1D; background: #E59A1D1f; }
+.branch-add-candidate-warning:hover { border-color: #B97A0F; background: #E59A1D33; }
+.branch-add-badge { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #E59A1D; color: #3b2a06; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.dark .branch-add-badge { background: #FBBF24; color: #3b2a06; }
 .modal { width: min(490px, calc(100% - 28px)); max-width: none; max-height: calc(100dvh - 36px); overflow: auto; margin: auto; padding: 21px; border: 1px solid hsl(var(--border)); border-radius: 14px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: 0 20px 60px hsl(222 30% 5% / .24); }
 .modal-wide { width: calc(100% - 28px); height: calc(100dvh - 28px); max-height: none; padding: 18px 24px 16px; border-radius: 14px; --analysis-row-height: 30px; }
 .modal-wide[open] { display: flex; flex-direction: column; overflow: hidden; }
@@ -324,6 +328,8 @@ button, input, select { font: inherit; }
 .person-row-inactive .row-main { opacity: .62; }
 .status-pill { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; vertical-align: middle; }
 .status-pill-muted { background: hsl(var(--muted) / .16); color: hsl(var(--muted)); }
+.status-pill-stopped { background: #E59A1D22; color: #B97A0F; }
+.dark .status-pill-stopped { background: #FBBF2433; color: #FBBF24; }
 .row-main { min-width: 0; flex: 1; }
 .row-main h2 { overflow-wrap: anywhere; }
 .row-main p { margin: 4px 0 0; font-size: 12px; }

@@ -27,6 +27,7 @@ urlpatterns = [
         name="vacation_period_delete",
     ),
     path("people/<int:person_id>/toggle/", views.person_toggle_active, name="person_toggle_active"),
+    path("people/<int:person_id>/continue/", views.person_toggle_continues, name="person_toggle_continues"),
     path("branches/", views.branches, name="branches"),
     path("branches/<int:branch_id>/toggle/", views.branch_toggle_active, name="branch_toggle_active"),
     path("analysis/", views.analysis, name="analysis"),

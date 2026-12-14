@@ -118,7 +118,9 @@ def _schedule_context(
     branch_filter = str(branch_filter or "").strip()
     branch_id = int(branch_filter) if branch_filter.isdigit() else None
     view_mode = "branch" if str(view).strip() == "branch" else "person"
-    people = attach_vacation_ranges(Person.objects.filter(is_active=True))
+    people = attach_vacation_ranges(
+        Person.objects.filter(is_active=True, no_continua=False)
+    )
     branches = list(Branch.objects.all())
     branch_options = [branch for branch in branches if branch.is_active]
     assignments = week_assignments(week_start)
@@ -287,12 +289,41 @@ def _schedule_context(
                 (branch for branch in branches if branch.pk == add_branch_id), None
             )
             add_date = week_start + timedelta(days=add_day)
-            add_candidates = [
+            candidates = [
                 person
                 for person in people
                 if not is_on_vacation(person, add_date)
                 and (person.pk, add_day) not in assignments
             ]
+            streak_lookback = 30
+            recent_assignments = assignments_between(
+                add_date - timedelta(days=streak_lookback),
+                add_date - timedelta(days=1),
+            )
+            recent_by_day = {
+                (assignment[0], assignment[1]): assignment
+                for assignment in recent_assignments
+            }
+            add_candidates = []
+            for person in candidates:
+                streak = 0
+                day_cursor = add_date - timedelta(days=1)
+                for _ in range(streak_lookback):
+                    assignment = recent_by_day.get((day_cursor, person.pk))
+                    if assignment is None:
+                        break
+                    assignment_type = assignment[8] if len(assignment) > 8 else "work"
+                    if assignment[2] is None or assignment_type not in (
+                        "work",
+                        "split_shift",
+                    ):
+                        break
+                    streak += 1
+                    day_cursor -= timedelta(days=1)
+                add_candidates.append({
+                    "person": person,
+                    "needs_rest": streak >= 7,
+                })
 
     all_weeks = {monday_of(value) for value in available_weeks()}
     all_weeks.update(week_start + timedelta(weeks=offset) for offset in range(-12, 27))
@@ -369,7 +400,7 @@ def schedule(request, week_start):
         try:
             person_id, day = map(int, edit_value.split("-", 1))
             if day not in range(7) or not Person.objects.filter(
-                pk=person_id, is_active=True
+                pk=person_id, is_active=True, no_continua=False
             ).exists():
                 raise ValueError
             edit = (person_id, day)
@@ -452,7 +483,7 @@ def novelties_week(request, week_start):
         try:
             person_id, day = map(int, edit_value.split("-", 1))
             if day not in range(7) or not Person.objects.filter(
-                pk=person_id, is_active=True
+                pk=person_id, is_active=True, no_continua=False
             ).exists():
                 raise ValueError
             assignment = week_assignments(week_start).get((person_id, day))
@@ -497,7 +528,7 @@ def novelty_save(request, week_start, person_id, day):
     if day not in range(7):
         raise Http404("El día solicitado no es válido.")
     try:
-        Person.objects.get(pk=person_id, is_active=True)
+        Person.objects.get(pk=person_id, is_active=True, no_continua=False)
     except Person.DoesNotExist as exc:
         raise Http404("La persona solicitada no existe.") from exc
     assignment = week_assignments(week_start).get((person_id, day))
@@ -575,7 +606,7 @@ def novelty_history_delete(request, week_start, person_id, day):
     week_start = _parse_week(week_start)
     if day not in range(7):
         raise Http404("El día solicitado no es válido.")
-    if not Person.objects.filter(pk=person_id, is_active=True).exists():
+    if not Person.objects.filter(pk=person_id, is_active=True, no_continua=False).exists():
         raise Http404("La persona solicitada no existe.")
 
     deleted_count, _ = AssignmentNovelty.objects.filter(
@@ -644,7 +675,7 @@ def assignment_save(request, week_start, person_id, day):
     week_start = _parse_week(week_start)
     if day not in range(7):
         raise Http404("El día solicitado no es válido.")
-    if not Person.objects.filter(pk=person_id, is_active=True).exists():
+    if not Person.objects.filter(pk=person_id, is_active=True, no_continua=False).exists():
         raise Http404("La persona solicitada no existe.")
     posted_branch = str(request.POST.get("branch", "")).strip()
     form = AssignmentForm(
@@ -856,6 +887,7 @@ def people(request):
         "total_people": Person.objects.count(),
         "active_people": Person.objects.filter(is_active=True).count(),
         "inactive_people": Person.objects.filter(is_active=False).count(),
+        "stopped_people": Person.objects.filter(is_active=True, no_continua=True).count(),
         "hide_vacations": hide_vacations,
     })
 
@@ -879,6 +911,33 @@ def person_toggle_active(request, person_id):
             f"{person.name} quedó oculta de las grillas y el análisis. "
             "Sus turnos e historial se conservan."
         )
+    if request.headers.get("HX-Request") != "true":
+        return redirect("people")
+    request.method = "GET"
+    request.GET = request.GET.copy()
+    request.GET["message"] = message
+    return people(request)
+
+
+@app_login_required
+@edit_required
+@require_POST
+def person_toggle_continues(request, person_id):
+    try:
+        person = Person.objects.get(pk=person_id)
+    except Person.DoesNotExist as exc:
+        raise Http404("La persona solicitada no existe.") from exc
+    person.no_continua = not person.no_continua
+    person.save(update_fields=("no_continua",))
+    if person.no_continua:
+        _record_change(request, "Persona marcada como no continúa", person.name)
+        message = (
+            f"{person.name} ya no aparece en las grillas, pero sigue en el análisis. "
+            "Sus turnos se conservan."
+        )
+    else:
+        _record_change(request, "Persona vuelve a continuar", person.name)
+        message = f"{person.name} vuelve a aparecer en las grillas."
     if request.headers.get("HX-Request") != "true":
         return redirect("people")
     request.method = "GET"
@@ -1176,7 +1235,9 @@ def schedule_export(request):
 
     start_date, end_date = _parse_export_dates(request)
     view_mode = request.GET.get("view", "person")
-    people_list = attach_vacation_ranges(Person.objects.filter(is_active=True))
+    people_list = attach_vacation_ranges(
+        Person.objects.filter(is_active=True, no_continua=False)
+    )
     duplicate_names = {}
     for person in people_list:
         key = person.name.strip().lower()
@@ -1248,6 +1309,11 @@ def novelties_export(request):
     display_names = {
         person.pk: person_display_name(person, duplicate_names) for person in people
     }
+    excluded_people = {
+        person.pk
+        for person in people
+        if getattr(person, "no_continua", False) or not person.is_active
+    }
     assignments = assignments_between(start_date, end_date)
     assignment_map = {
         (assignment[0], assignment[1]): assignment for assignment in assignments
@@ -1261,6 +1327,8 @@ def novelties_export(request):
     ).order_by("week_start", "day", "person_id")
     rows = []
     for novelty in novelties:
+        if novelty.person_id in excluded_people:
+            continue
         assigned_date = novelty.week_start + timedelta(days=novelty.day)
         if not start_date <= assigned_date <= end_date:
             continue

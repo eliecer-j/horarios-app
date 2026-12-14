@@ -175,6 +175,68 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertEqual(response.context["form"].initial["surnames"], "Ana")
         self.assertEqual(response.context["form"].initial["given_names"], "Torres")
 
+    def test_no_continua_person_is_hidden_from_grids_and_shown_in_analysis(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, 0, %s, '08:00', '16:00', 'work')",
+                [self.week_start.isoformat(), self.person.pk, self.branch.pk],
+            )
+        self.person.no_continua = True
+        self.person.save(update_fields=("no_continua",))
+
+        schedule_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        self.assertNotContains(schedule_response, "Ana Torres")
+
+        branch_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch"},
+        )
+        self.assertNotContains(branch_response, "Ana Torres")
+
+        novelties_response = self.client.get(
+            reverse("novelties_week", args=[self.week_start.isoformat()])
+        )
+        self.assertNotContains(novelties_response, "Ana Torres")
+
+        analysis_response = self.client.get(reverse("analysis"))
+        self.assertContains(analysis_response, "Ana Torres")
+
+        grilla_response = self.client.get(
+            reverse("schedule_export"),
+            {"start": self.week_start.isoformat(), "end": self.week_start.isoformat()},
+        )
+        sheet = load_workbook(BytesIO(grilla_response.content), read_only=True).active
+        first_column = [row[0] for row in sheet.iter_rows(values_only=True)]
+        self.assertNotIn("Ana Torres", first_column)
+
+    def test_person_toggle_continues_marks_and_logs(self):
+        self.client.post(
+            reverse("person_toggle_continues", args=[self.person.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.person.refresh_from_db()
+        self.assertTrue(self.person.no_continua)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="Persona marcada como no continúa", details=self.person.name
+            ).exists()
+        )
+
+        self.client.post(
+            reverse("person_toggle_continues", args=[self.person.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.person.refresh_from_db()
+        self.assertFalse(self.person.no_continua)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="Persona vuelve a continuar", details=self.person.name
+            ).exists()
+        )
+
     def test_short_person_name_uses_given_names(self):
         self.assertEqual(short_person_name("ARZUZA BAÑOS NURIS ESTHER"), "NURIS ESTHER")
         self.assertEqual(short_person_name("MALDONADO ELIECER"), "ELIECER")
@@ -215,9 +277,82 @@ class LegacyDatabaseViewsTests(TestCase):
             {"view": "branch", "add": f"0-0"},
         )
         self.assertEqual(response.status_code, 200)
-        candidate_names = [person.name for person in response.context["add_candidates"]]
+        candidate_names = [
+            item["person"].name for item in response.context["add_candidates"]
+        ]
         self.assertEqual(candidate_names, [other_person.name])
         self.assertContains(response, "branch-add-dialog")
+
+    def _insert_day_assignment(self, assigned_date, person_id, branch_id, assignment_type):
+        week_start = monday_of(assigned_date)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO assignments (week_start, person_id, day, branch_id, start_time, end_time, assignment_type) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                [
+                    week_start.isoformat(),
+                    person_id,
+                    assigned_date.weekday(),
+                    branch_id,
+                    "08:00" if branch_id else None,
+                    "16:00" if branch_id else None,
+                    assignment_type,
+                ],
+            )
+
+    def test_branch_add_picker_flags_seven_consecutive_work_days(self):
+        target_date = self.week_start + timedelta(days=6)
+        for offset in range(1, 8):
+            self._insert_day_assignment(
+                target_date - timedelta(days=offset),
+                self.person.pk,
+                self.branch.pk,
+                "work",
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "add": "0-6"},
+        )
+        candidates = {item["person"].pk: item for item in response.context["add_candidates"]}
+        self.assertTrue(candidates[self.person.pk]["needs_rest"])
+        self.assertContains(response, "Debe descansar")
+
+    def test_branch_add_picker_does_not_flag_with_a_rest_in_between(self):
+        target_date = self.week_start + timedelta(days=6)
+        for offset in range(1, 8):
+            assignment_type = "rest" if offset == 4 else "work"
+            branch_id = None if assignment_type == "rest" else self.branch.pk
+            self._insert_day_assignment(
+                target_date - timedelta(days=offset),
+                self.person.pk,
+                branch_id,
+                assignment_type,
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "add": "0-6"},
+        )
+        candidates = {item["person"].pk: item for item in response.context["add_candidates"]}
+        self.assertFalse(candidates[self.person.pk]["needs_rest"])
+
+    def test_branch_add_picker_does_not_flag_fewer_days(self):
+        target_date = self.week_start + timedelta(days=6)
+        for offset in range(1, 4):
+            self._insert_day_assignment(
+                target_date - timedelta(days=offset),
+                self.person.pk,
+                self.branch.pk,
+                "work",
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "add": "0-6"},
+        )
+        candidates = {item["person"].pk: item for item in response.context["add_candidates"]}
+        self.assertFalse(candidates[self.person.pk]["needs_rest"])
 
     def test_branch_add_picker_prefills_the_selected_branch(self):
         response = self.client.get(
