@@ -40,6 +40,7 @@ from .services import (
     monday_of,
     name_counts,
     person_display_name,
+    person_full_name,
     remove_vacation_assignments,
     save_assignment,
     person_short_name,
@@ -322,9 +323,13 @@ def _schedule_context(
                     day_cursor -= timedelta(days=1)
                 add_candidates.append({
                     "person": person,
+                    "display_name": person_full_name(person),
                     "needs_rest": streak >= 7,
                 })
 
+    edit_person = next(
+        (person for person in people if edit and person.pk == edit[0]), None
+    )
     all_weeks = {monday_of(value) for value in available_weeks()}
     all_weeks.update(week_start + timedelta(weeks=offset) for offset in range(-12, 27))
     all_weeks.add(monday_of(today))
@@ -363,7 +368,10 @@ def _schedule_context(
         "add_branch": add_branch,
         "add_candidates": add_candidates,
         "edit": edit,
-        "edit_person": next((person for person in people if edit and person.pk == edit[0]), None),
+        "edit_person": edit_person,
+        "edit_person_display_name": (
+            person_full_name(edit_person) if edit_person else ""
+        ),
         "edit_day": edit[1] if edit else None,
         "edit_day_name": DAYS[edit[1]] if edit else "",
         "edit_date": week_start + timedelta(days=edit[1]) if edit else None,

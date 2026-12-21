@@ -284,6 +284,42 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertEqual(candidate_names, [other_person.name])
         self.assertContains(response, "branch-add-dialog")
 
+    def test_branch_modals_show_given_names_before_surnames(self):
+        person = Person.objects.create(
+            name="ARZUZA BAÑOS NURIS ESTHER",
+            surnames="ARZUZA BAÑOS",
+            given_names="NURIS ESTHER",
+        )
+        add_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "add": "0-0"},
+        )
+        candidates = {
+            item["person"].pk: item for item in add_response.context["add_candidates"]
+        }
+        self.assertEqual(
+            candidates[person.pk]["display_name"], "NURIS ESTHER ARZUZA BAÑOS"
+        )
+        self.assertContains(add_response, "NURIS ESTHER ARZUZA BAÑOS")
+
+        edit_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"view": "branch", "edit": f"{person.pk}-0"},
+        )
+        self.assertContains(
+            edit_response,
+            '<h2 id="assignment-title">NURIS ESTHER ARZUZA BAÑOS</h2>',
+        )
+
+        person_response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()]),
+            {"edit": f"{person.pk}-0"},
+        )
+        self.assertContains(
+            person_response,
+            '<h2 id="assignment-title">ARZUZA BAÑOS NURIS ESTHER</h2>',
+        )
+
     def _insert_day_assignment(self, assigned_date, person_id, branch_id, assignment_type):
         week_start = monday_of(assigned_date)
         with connection.cursor() as cursor:
@@ -827,6 +863,21 @@ class LegacyDatabaseViewsTests(TestCase):
         response = self.client.get(reverse("people"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Ana Torres")
+
+    def test_people_search_swaps_only_results_container(self):
+        Person.objects.create(name="Beto Ruiz")
+        response = self.client.get(reverse("people"))
+        self.assertContains(response, 'hx-target="#people-results"', html=False)
+        self.assertContains(response, 'hx-select="#people-results"', html=False)
+        self.assertContains(response, 'id="people-results"', html=False)
+
+        filtered = self.client.get(
+            reverse("people"), {"q": "Beto"}, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertContains(filtered, "Beto Ruiz")
+        self.assertNotContains(filtered, "Ana Torres")
+        self.assertContains(filtered, 'id="people-results"', html=False)
 
     def test_people_hide_vacations_by_default_and_can_be_shown(self):
         self.person.vacation_start = date(2026, 1, 5)

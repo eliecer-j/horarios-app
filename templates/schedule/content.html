@@ -216,7 +216,7 @@
 
   {% if edit_person %}
     <dialog id="assignment-dialog" class="modal card" aria-labelledby="assignment-title">
-        <div class="modal-header"><div><p class="eyebrow">{{ edit_day_name }} {{ edit_date|date:'d/m/Y' }}{% if edit_branch %} · {{ edit_branch.name }}{% endif %}</p><h2 id="assignment-title">{{ edit_person.name }}</h2></div><a class="icon-button" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-target="#page-content" hx-swap="innerHTML" aria-label="Cerrar">×</a></div>
+        <div class="modal-header"><div><p class="eyebrow">{{ edit_day_name }} {{ edit_date|date:'d/m/Y' }}{% if edit_branch %} · {{ edit_branch.name }}{% endif %}</p><h2 id="assignment-title">{% if branch_view and edit_person_display_name %}{{ edit_person_display_name }}{% else %}{{ edit_person.name }}{% endif %}</h2></div><a class="icon-button" href="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-get="{% url week_route week_start|date:'Y-m-d' %}?filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;view={{ view_mode }}" hx-target="#page-content" hx-swap="innerHTML" aria-label="Cerrar">×</a></div>
         {% if novelties_mode %}
           <form method="post" action="{% url 'novelty_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-post="{% url 'novelty_save' week_start|date:'Y-m-d' edit_person.pk edit_day %}" hx-target="#page-content" hx-swap="innerHTML">
             {% csrf_token %}
@@ -289,8 +289,8 @@
               href="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.person.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
               hx-get="{% url week_route week_start|date:'Y-m-d' %}?view=branch&amp;filter={{ filter_key }}&amp;branch={{ branch_filter }}&amp;edit={{ candidate.person.pk }}-{{ add_day }}{% if add_branch %}&amp;preset_branch={{ add_branch.pk }}{% endif %}"
               hx-target="#page-content" hx-swap="innerHTML">
-              <span class="avatar" aria-hidden="true">{{ candidate.person.name|slice:":1"|upper }}</span>
-              <span>{{ candidate.person.name }}</span>
+              <span class="avatar" aria-hidden="true">{{ candidate.display_name|slice:":1"|upper }}</span>
+              <span>{{ candidate.display_name }}</span>
               {% if candidate.needs_rest %}<span class="branch-add-badge">Debe descansar</span>{% endif %}
             </a>
           {% endfor %}

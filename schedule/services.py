@@ -288,6 +288,19 @@ def person_display_name(person, duplicate_names=None):
     return person.name
 
 
+def person_full_name(person):
+    """Nombre completo con los nombres primero y luego los apellidos.
+
+    Para registros antiguos sin nombres/apellidos separados se mantiene el
+    valor original de ``person.name`` para no invertirlo por error.
+    """
+    given_names = (getattr(person, "given_names", "") or "").strip()
+    surnames = (getattr(person, "surnames", "") or "").strip()
+    if given_names:
+        return " ".join(part for part in (given_names, surnames) if part)
+    return person.name
+
+
 def split_person_name(name):
     """Separa un nombre guardado como apellidos y nombres.
 
