@@ -176,7 +176,7 @@ button, input, select { font: inherit; }
 .schedule-table tbody th { text-align: left; }
 .schedule-table tbody tr:last-child th, .schedule-table tbody tr:last-child td, .data-table tbody tr:last-child td { border-bottom: 0; }
 .person-name { min-width: 205px; padding-left: 13px !important; font-weight: 600; }
-.person-name > span:last-child { display: inline-block; max-width: 140px; vertical-align: middle; overflow-wrap: anywhere; }
+.person-name > .person-name-text { display: inline-block; max-width: 140px; vertical-align: middle; overflow-wrap: anywhere; }
 .avatar { width: 27px; height: 27px; display: inline-grid; place-items: center; margin-right: 8px; border-radius: 50%; color: hsl(var(--primary)); background: hsl(var(--primary) / .12); font-weight: 700; vertical-align: middle; }
 .avatar-large { width: 40px; height: 40px; flex: 0 0 40px; font-size: 17px; }
 .today-heading { color: hsl(var(--primary)) !important; font-weight: 900 !important; font-size: 13px !important; font-style: italic !important; }
@@ -283,8 +283,8 @@ button, input, select { font: inherit; }
 .branch-add-candidate .avatar { width: 24px; height: 24px; margin-right: 0; font-size: 11px; }
 .branch-add-candidate-warning { border-color: #E59A1D; background: #E59A1D1f; }
 .branch-add-candidate-warning:hover { border-color: #B97A0F; background: #E59A1D33; }
-.branch-add-badge { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #E59A1D; color: #3b2a06; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.dark .branch-add-badge { background: #FBBF24; color: #3b2a06; }
+.branch-add-badge, .rest-warning-badge { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #E59A1D; color: #3b2a06; font-size: 10px; font-weight: 700; white-space: nowrap; vertical-align: middle; }
+.dark .branch-add-badge, .dark .rest-warning-badge { background: #FBBF24; color: #3b2a06; }
 .modal { width: min(490px, calc(100% - 28px)); max-width: none; max-height: calc(100dvh - 36px); overflow: auto; margin: auto; padding: 21px; border: 1px solid hsl(var(--border)); border-radius: 14px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: 0 20px 60px hsl(222 30% 5% / .24); }
 .modal-wide { width: calc(100% - 28px); height: calc(100dvh - 28px); max-height: none; padding: 18px 24px 16px; border-radius: 14px; --analysis-row-height: 30px; }
 .modal-wide[open] { display: flex; flex-direction: column; overflow: hidden; }

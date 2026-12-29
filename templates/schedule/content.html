@@ -126,7 +126,7 @@
         <tbody>
         {% for row in rows %}
           <tr data-person-search="{{ row.person.name }} {{ row.person.dni|default:'' }} {{ row.display_name }}">
-            <th scope="row" class="person-name"><span class="avatar" aria-hidden="true">{{ row.person.name|slice:":1"|upper }}</span><span>{{ row.display_name|capitalize }}</span></th>
+            <th scope="row" class="person-name"><span class="avatar" aria-hidden="true">{{ row.person.name|slice:":1"|upper }}</span><span class="person-name-text">{{ row.display_name|capitalize }}</span>{% if row.needs_rest %}<span class="rest-warning-badge">Debe descansar</span>{% endif %}</th>
             {% for cell in row.cells %}
               <td title="{{ row.display_name|capitalize }}"{% if cell.day.is_today %} class="today-column"{% endif %}>
                 {% if cell.on_vacation %}

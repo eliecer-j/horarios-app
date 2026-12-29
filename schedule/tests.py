@@ -391,6 +391,46 @@ class LegacyDatabaseViewsTests(TestCase):
         candidates = {item["person"].pk: item for item in response.context["add_candidates"]}
         self.assertFalse(candidates[self.person.pk]["needs_rest"])
 
+    def test_person_grid_flags_needs_rest_next_to_name(self):
+        target_date = self.week_start + timedelta(days=6)
+        for offset in range(1, 8):
+            self._insert_day_assignment(
+                target_date - timedelta(days=offset),
+                self.person.pk,
+                self.branch.pk,
+                "work",
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        rows = {row["person"].pk: row for row in response.context["rows"]}
+        self.assertTrue(rows[self.person.pk]["needs_rest"])
+        self.assertContains(
+            response,
+            '<span class="rest-warning-badge">Debe descansar</span>',
+            html=False,
+        )
+
+    def test_person_grid_does_not_flag_needs_rest_with_rest_in_between(self):
+        target_date = self.week_start + timedelta(days=6)
+        for offset in range(1, 8):
+            assignment_type = "rest" if offset == 4 else "work"
+            branch_id = None if assignment_type == "rest" else self.branch.pk
+            self._insert_day_assignment(
+                target_date - timedelta(days=offset),
+                self.person.pk,
+                branch_id,
+                assignment_type,
+            )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        rows = {row["person"].pk: row for row in response.context["rows"]}
+        self.assertFalse(rows[self.person.pk]["needs_rest"])
+        self.assertNotContains(response, "rest-warning-badge")
+
     def test_branch_add_picker_prefills_the_selected_branch(self):
         response = self.client.get(
             reverse("schedule", args=[self.week_start.isoformat()]),

@@ -323,6 +323,33 @@ def short_person_name(name):
     return given_names or surnames
 
 
+REQUIRED_CONSECUTIVE_WORK_DAYS = 7
+REST_LOOKBACK_DAYS = 30
+
+
+def worked_consecutive_days_before(assignments_by_day, person_id, target_date):
+    """Días seguidos trabajados en sucursal inmediatamente antes de la fecha."""
+    streak = 0
+    day_cursor = target_date - timedelta(days=1)
+    for _ in range(REST_LOOKBACK_DAYS):
+        assignment = assignments_by_day.get((day_cursor, person_id))
+        if assignment is None:
+            break
+        assignment_type = assignment[8] if len(assignment) > 8 else "work"
+        if assignment[2] is None or assignment_type not in ("work", "split_shift"):
+            break
+        streak += 1
+        day_cursor -= timedelta(days=1)
+    return streak
+
+
+def needs_rest_before(assignments_by_day, person_id, target_date):
+    return (
+        worked_consecutive_days_before(assignments_by_day, person_id, target_date)
+        >= REQUIRED_CONSECUTIVE_WORK_DAYS
+    )
+
+
 def person_short_name(person):
     """Nombre para la grilla: el contenido exacto del campo Nombres."""
     given_names = (getattr(person, "given_names", "") or "").strip()

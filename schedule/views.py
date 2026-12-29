@@ -42,6 +42,8 @@ from .services import (
     person_display_name,
     person_full_name,
     remove_vacation_assignments,
+    needs_rest_before,
+    REST_LOOKBACK_DAYS,
     save_assignment,
     person_short_name,
     week_assignments,
@@ -142,6 +144,27 @@ def _schedule_context(
         }
         for offset in range(7)
     ]
+    people_needing_rest = set()
+    if view_mode == "person" and people:
+        history = assignments_between(
+            week_start - timedelta(days=REST_LOOKBACK_DAYS),
+            week_start + timedelta(days=6),
+        )
+        history_by_day = {
+            (assignment[0], assignment[1]): assignment for assignment in history
+        }
+        people_needing_rest = {
+            person.pk
+            for person in people
+            if any(
+                needs_rest_before(
+                    history_by_day,
+                    person.pk,
+                    week_start + timedelta(days=offset),
+                )
+                for offset in range(7)
+            )
+        }
     no_rest_count = pending_cells = pending_people = 0
     rows = []
     for person in people:
@@ -170,6 +193,7 @@ def _schedule_context(
         rows.append({
             "person": person,
             "display_name": person_display_name(person, duplicate_names),
+            "needs_rest": person.pk in people_needing_rest,
             "rests": rests,
             "alert": alert,
             "cells": [
@@ -296,36 +320,22 @@ def _schedule_context(
                 if not is_on_vacation(person, add_date)
                 and (person.pk, add_day) not in assignments
             ]
-            streak_lookback = 30
             recent_assignments = assignments_between(
-                add_date - timedelta(days=streak_lookback),
+                add_date - timedelta(days=REST_LOOKBACK_DAYS),
                 add_date - timedelta(days=1),
             )
             recent_by_day = {
                 (assignment[0], assignment[1]): assignment
                 for assignment in recent_assignments
             }
-            add_candidates = []
-            for person in candidates:
-                streak = 0
-                day_cursor = add_date - timedelta(days=1)
-                for _ in range(streak_lookback):
-                    assignment = recent_by_day.get((day_cursor, person.pk))
-                    if assignment is None:
-                        break
-                    assignment_type = assignment[8] if len(assignment) > 8 else "work"
-                    if assignment[2] is None or assignment_type not in (
-                        "work",
-                        "split_shift",
-                    ):
-                        break
-                    streak += 1
-                    day_cursor -= timedelta(days=1)
-                add_candidates.append({
+            add_candidates = [
+                {
                     "person": person,
                     "display_name": person_full_name(person),
-                    "needs_rest": streak >= 7,
-                })
+                    "needs_rest": needs_rest_before(recent_by_day, person.pk, add_date),
+                }
+                for person in candidates
+            ]
 
     edit_person = next(
         (person for person in people if edit and person.pk == edit[0]), None
