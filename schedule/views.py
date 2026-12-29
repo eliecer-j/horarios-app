@@ -147,8 +147,8 @@ def _schedule_context(
     people_needing_rest = set()
     if view_mode == "person" and people:
         history = assignments_between(
-            week_start - timedelta(days=REST_LOOKBACK_DAYS),
-            week_start + timedelta(days=6),
+            today - timedelta(days=REST_LOOKBACK_DAYS),
+            today - timedelta(days=1),
         )
         history_by_day = {
             (assignment[0], assignment[1]): assignment for assignment in history
@@ -156,14 +156,7 @@ def _schedule_context(
         people_needing_rest = {
             person.pk
             for person in people
-            if any(
-                needs_rest_before(
-                    history_by_day,
-                    person.pk,
-                    week_start + timedelta(days=offset),
-                )
-                for offset in range(7)
-            )
+            if needs_rest_before(history_by_day, person.pk, today)
         }
     no_rest_count = pending_cells = pending_people = 0
     rows = []

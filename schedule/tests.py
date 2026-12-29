@@ -392,10 +392,10 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertFalse(candidates[self.person.pk]["needs_rest"])
 
     def test_person_grid_flags_needs_rest_next_to_name(self):
-        target_date = self.week_start + timedelta(days=6)
+        today = timezone.localdate()
         for offset in range(1, 8):
             self._insert_day_assignment(
-                target_date - timedelta(days=offset),
+                today - timedelta(days=offset),
                 self.person.pk,
                 self.branch.pk,
                 "work",
@@ -412,13 +412,22 @@ class LegacyDatabaseViewsTests(TestCase):
             html=False,
         )
 
+        other_week = self.client.get(
+            reverse(
+                "schedule",
+                args=[(self.week_start + timedelta(weeks=1)).isoformat()],
+            )
+        )
+        other_rows = {row["person"].pk: row for row in other_week.context["rows"]}
+        self.assertTrue(other_rows[self.person.pk]["needs_rest"])
+
     def test_person_grid_does_not_flag_needs_rest_with_rest_in_between(self):
-        target_date = self.week_start + timedelta(days=6)
+        today = timezone.localdate()
         for offset in range(1, 8):
             assignment_type = "rest" if offset == 4 else "work"
             branch_id = None if assignment_type == "rest" else self.branch.pk
             self._insert_day_assignment(
-                target_date - timedelta(days=offset),
+                today - timedelta(days=offset),
                 self.person.pk,
                 branch_id,
                 assignment_type,
@@ -426,6 +435,24 @@ class LegacyDatabaseViewsTests(TestCase):
 
         response = self.client.get(
             reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        rows = {row["person"].pk: row for row in response.context["rows"]}
+        self.assertFalse(rows[self.person.pk]["needs_rest"])
+        self.assertNotContains(response, "rest-warning-badge")
+
+    def test_person_grid_does_not_flag_a_streak_from_the_past(self):
+        today = timezone.localdate()
+        for offset in range(11, 18):
+            self._insert_day_assignment(
+                today - timedelta(days=offset),
+                self.person.pk,
+                self.branch.pk,
+                "work",
+            )
+
+        past_week = monday_of(today - timedelta(days=14))
+        response = self.client.get(
+            reverse("schedule", args=[past_week.isoformat()])
         )
         rows = {row["person"].pk: row for row in response.context["rows"]}
         self.assertFalse(rows[self.person.pk]["needs_rest"])
