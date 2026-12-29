@@ -41,10 +41,9 @@ from .services import (
     name_counts,
     person_display_name,
     person_full_name,
+    people_needing_rest,
     remove_vacation_assignments,
     needs_rest_before,
-    needs_rest_on_date,
-    REST_LOOKAHEAD_DAYS,
     REST_LOOKBACK_DAYS,
     save_assignment,
     person_short_name,
@@ -146,20 +145,9 @@ def _schedule_context(
         }
         for offset in range(7)
     ]
-    people_needing_rest = set()
+    people_needing_rest_ids = set()
     if view_mode == "person" and people:
-        history = assignments_between(
-            today - timedelta(days=REST_LOOKBACK_DAYS),
-            today + timedelta(days=REST_LOOKAHEAD_DAYS),
-        )
-        history_by_day = {
-            (assignment[0], assignment[1]): assignment for assignment in history
-        }
-        people_needing_rest = {
-            person.pk
-            for person in people
-            if needs_rest_on_date(history_by_day, person.pk, today)
-        }
+        people_needing_rest_ids = people_needing_rest(people, today)
     no_rest_count = pending_cells = pending_people = 0
     rows = []
     for person in people:
@@ -188,7 +176,7 @@ def _schedule_context(
         rows.append({
             "person": person,
             "display_name": person_display_name(person, duplicate_names),
-            "needs_rest": person.pk in people_needing_rest,
+            "needs_rest": person.pk in people_needing_rest_ids,
             "rests": rests,
             "alert": alert,
             "cells": [

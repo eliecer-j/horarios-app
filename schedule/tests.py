@@ -440,6 +440,29 @@ class LegacyDatabaseViewsTests(TestCase):
         self.assertFalse(rows[self.person.pk]["needs_rest"])
         self.assertNotContains(response, "rest-warning-badge")
 
+    def test_person_grid_clears_badge_when_gap_breaks_after_last_workday(self):
+        today = timezone.localdate()
+        for offset in range(-5, 3):
+            self._insert_day_assignment(
+                today + timedelta(days=offset),
+                self.person.pk,
+                self.branch.pk,
+                "work",
+            )
+        self._insert_day_assignment(
+            today + timedelta(days=4),
+            self.person.pk,
+            self.branch.pk,
+            "work",
+        )
+
+        response = self.client.get(
+            reverse("schedule", args=[self.week_start.isoformat()])
+        )
+        rows = {row["person"].pk: row for row in response.context["rows"]}
+        self.assertFalse(rows[self.person.pk]["needs_rest"])
+        self.assertNotContains(response, "rest-warning-badge")
+
     def test_person_grid_does_not_flag_a_streak_from_the_past(self):
         today = timezone.localdate()
         for offset in range(1, 8):

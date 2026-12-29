@@ -325,7 +325,6 @@ def short_person_name(name):
 
 REQUIRED_CONSECUTIVE_WORK_DAYS = 7
 REST_LOOKBACK_DAYS = 30
-REST_LOOKAHEAD_DAYS = 30
 
 
 def _is_branch_work_assignment(assignment):
@@ -356,28 +355,41 @@ def needs_rest_before(assignments_by_day, person_id, target_date):
     )
 
 
-def work_streak_containing(assignments_by_day, person_id, target_date):
-    """Días seguidos trabajados en la racha que incluye la fecha indicada."""
-    if not _is_branch_work_assignment(assignments_by_day.get((target_date, person_id))):
-        return 0
-    total = 1
-    for direction, limit in ((-1, REST_LOOKBACK_DAYS), (1, REST_LOOKAHEAD_DAYS)):
-        day_cursor = target_date + timedelta(days=direction)
-        for _ in range(limit):
-            if not _is_branch_work_assignment(
-                assignments_by_day.get((day_cursor, person_id))
-            ):
-                break
-            total += 1
-            day_cursor += timedelta(days=direction)
-    return total
+def people_needing_rest(people, today):
+    """Personas cuya última racha programada termina con 7 o más días seguidos."""
+    people = list(people)
+    if not people:
+        return set()
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT MAX(week_start) FROM assignments")
+        latest_week_start = cursor.fetchone()[0]
+    end_date = today
+    if latest_week_start:
+        latest_scheduled_date = date.fromisoformat(latest_week_start) + timedelta(days=6)
+        if latest_scheduled_date > end_date:
+            end_date = latest_scheduled_date
 
-
-def needs_rest_on_date(assignments_by_day, person_id, target_date):
-    return (
-        work_streak_containing(assignments_by_day, person_id, target_date)
-        >= REQUIRED_CONSECUTIVE_WORK_DAYS
+    history = assignments_between(
+        today - timedelta(days=REST_LOOKBACK_DAYS), end_date
     )
+    assignments_by_day = {
+        (assignment[0], assignment[1]): assignment for assignment in history
+    }
+    last_work_by_person = {}
+    for (assigned_date, person_id), assignment in assignments_by_day.items():
+        if assigned_date >= today and _is_branch_work_assignment(assignment):
+            previous = last_work_by_person.get(person_id)
+            if previous is None or assigned_date > previous:
+                last_work_by_person[person_id] = assigned_date
+
+    needing_rest = set()
+    for person in people:
+        anchor_date = last_work_by_person.get(person.pk, today)
+        if needs_rest_before(
+            assignments_by_day, person.pk, anchor_date + timedelta(days=1)
+        ):
+            needing_rest.add(person.pk)
+    return needing_rest
 
 
 def person_short_name(person):
