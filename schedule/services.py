@@ -325,6 +325,14 @@ def short_person_name(name):
 
 REQUIRED_CONSECUTIVE_WORK_DAYS = 7
 REST_LOOKBACK_DAYS = 30
+REST_LOOKAHEAD_DAYS = 30
+
+
+def _is_branch_work_assignment(assignment):
+    if assignment is None:
+        return False
+    assignment_type = assignment[8] if len(assignment) > 8 else "work"
+    return assignment[2] is not None and assignment_type in ("work", "split_shift")
 
 
 def worked_consecutive_days_before(assignments_by_day, person_id, target_date):
@@ -332,11 +340,9 @@ def worked_consecutive_days_before(assignments_by_day, person_id, target_date):
     streak = 0
     day_cursor = target_date - timedelta(days=1)
     for _ in range(REST_LOOKBACK_DAYS):
-        assignment = assignments_by_day.get((day_cursor, person_id))
-        if assignment is None:
-            break
-        assignment_type = assignment[8] if len(assignment) > 8 else "work"
-        if assignment[2] is None or assignment_type not in ("work", "split_shift"):
+        if not _is_branch_work_assignment(
+            assignments_by_day.get((day_cursor, person_id))
+        ):
             break
         streak += 1
         day_cursor -= timedelta(days=1)
@@ -346,6 +352,30 @@ def worked_consecutive_days_before(assignments_by_day, person_id, target_date):
 def needs_rest_before(assignments_by_day, person_id, target_date):
     return (
         worked_consecutive_days_before(assignments_by_day, person_id, target_date)
+        >= REQUIRED_CONSECUTIVE_WORK_DAYS
+    )
+
+
+def work_streak_containing(assignments_by_day, person_id, target_date):
+    """Días seguidos trabajados en la racha que incluye la fecha indicada."""
+    if not _is_branch_work_assignment(assignments_by_day.get((target_date, person_id))):
+        return 0
+    total = 1
+    for direction, limit in ((-1, REST_LOOKBACK_DAYS), (1, REST_LOOKAHEAD_DAYS)):
+        day_cursor = target_date + timedelta(days=direction)
+        for _ in range(limit):
+            if not _is_branch_work_assignment(
+                assignments_by_day.get((day_cursor, person_id))
+            ):
+                break
+            total += 1
+            day_cursor += timedelta(days=direction)
+    return total
+
+
+def needs_rest_on_date(assignments_by_day, person_id, target_date):
+    return (
+        work_streak_containing(assignments_by_day, person_id, target_date)
         >= REQUIRED_CONSECUTIVE_WORK_DAYS
     )
 

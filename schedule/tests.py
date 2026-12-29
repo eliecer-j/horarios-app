@@ -391,11 +391,11 @@ class LegacyDatabaseViewsTests(TestCase):
         candidates = {item["person"].pk: item for item in response.context["add_candidates"]}
         self.assertFalse(candidates[self.person.pk]["needs_rest"])
 
-    def test_person_grid_flags_needs_rest_next_to_name(self):
+    def test_person_grid_flags_active_streak_including_today(self):
         today = timezone.localdate()
-        for offset in range(1, 8):
+        for offset in range(-5, 3):
             self._insert_day_assignment(
-                today - timedelta(days=offset),
+                today + timedelta(days=offset),
                 self.person.pk,
                 self.branch.pk,
                 "work",
@@ -423,11 +423,11 @@ class LegacyDatabaseViewsTests(TestCase):
 
     def test_person_grid_does_not_flag_needs_rest_with_rest_in_between(self):
         today = timezone.localdate()
-        for offset in range(1, 8):
-            assignment_type = "rest" if offset == 4 else "work"
+        for offset in range(-5, 3):
+            assignment_type = "rest" if offset == -2 else "work"
             branch_id = None if assignment_type == "rest" else self.branch.pk
             self._insert_day_assignment(
-                today - timedelta(days=offset),
+                today + timedelta(days=offset),
                 self.person.pk,
                 branch_id,
                 assignment_type,
@@ -442,7 +442,7 @@ class LegacyDatabaseViewsTests(TestCase):
 
     def test_person_grid_does_not_flag_a_streak_from_the_past(self):
         today = timezone.localdate()
-        for offset in range(11, 18):
+        for offset in range(1, 8):
             self._insert_day_assignment(
                 today - timedelta(days=offset),
                 self.person.pk,

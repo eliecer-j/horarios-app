@@ -43,6 +43,8 @@ from .services import (
     person_full_name,
     remove_vacation_assignments,
     needs_rest_before,
+    needs_rest_on_date,
+    REST_LOOKAHEAD_DAYS,
     REST_LOOKBACK_DAYS,
     save_assignment,
     person_short_name,
@@ -148,7 +150,7 @@ def _schedule_context(
     if view_mode == "person" and people:
         history = assignments_between(
             today - timedelta(days=REST_LOOKBACK_DAYS),
-            today - timedelta(days=1),
+            today + timedelta(days=REST_LOOKAHEAD_DAYS),
         )
         history_by_day = {
             (assignment[0], assignment[1]): assignment for assignment in history
@@ -156,7 +158,7 @@ def _schedule_context(
         people_needing_rest = {
             person.pk
             for person in people
-            if needs_rest_before(history_by_day, person.pk, today)
+            if needs_rest_on_date(history_by_day, person.pk, today)
         }
     no_rest_count = pending_cells = pending_people = 0
     rows = []
